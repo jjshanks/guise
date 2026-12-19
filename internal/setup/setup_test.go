@@ -177,6 +177,26 @@ func TestFinalMessagePointsAtSettings(t *testing.T) {
 	}
 }
 
+func TestPartialSetupReportsFailures(t *testing.T) {
+	for _, tc := range []struct {
+		f    fakeDeps
+		want string
+	}{
+		{fakeDeps{registerErr: errors.New("reg")}, "Browser registration"},
+		{fakeDeps{spawnErr: errors.New("spawn")}, "tray could not start"},
+		{fakeDeps{autostartErr: errors.New("auto")}, "Start at login"},
+	} {
+		Run(testExe, tc.f.deps())
+		msg := tc.f.notifications[len(tc.f.notifications)-1]
+		if !strings.Contains(msg, tc.want) || strings.Contains(msg, "registered and running") || strings.Contains(msg, "Setup is complete") {
+			t.Errorf("misleading setup result: %q", msg)
+		}
+		if (tc.f.registerErr == nil) != strings.Contains(msg, "Set default") {
+			t.Errorf("incorrect settings guidance: %q", msg)
+		}
+	}
+}
+
 func contains(s []string, v string) bool {
 	for _, x := range s {
 		if x == v {

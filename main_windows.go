@@ -78,7 +78,7 @@ func run() int {
 		if !ok {
 			return 1
 		}
-		tray.Run(exe) // Blocks until Quit.
+		tray.Run(exe, len(args) > 1 && args[1] == "--after-update") // Blocks until Quit.
 		return 0
 	case strings.HasPrefix(args[0], "-"):
 		// A URL Windows hands us always starts with a scheme, never a dash.

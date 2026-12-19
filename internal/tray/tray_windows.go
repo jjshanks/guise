@@ -44,8 +44,8 @@ var (
 // binary, used for the autostart Run value (§7). It is single-instance: if a
 // tray is already running this returns immediately without drawing a second
 // icon, which is what lets --setup spawn the tray unconditionally (§16).
-func Run(exe string) {
-	release, ok := acquireSingleInstance()
+func Run(exe string, afterUpdate bool) {
+	release, ok := acquireTray(afterUpdate, acquireSingleInstance)
 	if !ok {
 		log.Printf("tray: another instance is already running; exiting")
 		return
@@ -165,13 +165,14 @@ func onReady(exe string) {
 		mAutoUpdate.Check()
 	}
 
-	// Shared state for a downloaded-but-not-yet-applied update, plus a guard so
-	// a manual check can't run concurrently with the background one.
+	// Hold updateMu across download, confirmation and apply. Every version
+	// uses the same .new path, so a second download must never replace the
+	// file while the user is confirming a specific version. Use TryLock at
+	// both entry points to keep the menu responsive during network I/O.
 	var (
 		updateMu    sync.Mutex
 		pendingPath string
 		pendingVer  string
-		checking    atomic.Bool
 	)
 	exeDir := filepath.Dir(exe)
 
@@ -195,28 +196,17 @@ func onReady(exe string) {
 	// caller running on the event loop can stop the loop without killing the tray
 	// on a failed apply.
 	installPending := func() bool {
-		// Claim the pending update so a concurrent caller (the post-download
-		// prompt and the tray item can both reach here) doesn't apply it twice.
-		updateMu.Lock()
-		path, ver := pendingPath, pendingVer
-		pendingPath, pendingVer = "", ""
-		updateMu.Unlock()
-		if path == "" {
-			return false // Nothing downloaded yet, or already claimed.
+		if pendingPath == "" {
+			return false
 		}
-		if err := updater.Apply(exe, path); err != nil {
-			log.Printf("apply update %s: %v", ver, err)
+		if err := updater.Apply(exe, pendingPath); err != nil {
+			log.Printf("apply update %s: %v", pendingVer, err)
 			notify.Error("Guise", "Could not install the update:\n"+err.Error())
-			// Restore so the tray item can retry the claimed update.
-			updateMu.Lock()
-			if pendingPath == "" {
-				pendingPath, pendingVer = path, ver
-			}
-			updateMu.Unlock()
 			return false
 		}
 		// The replacement is already starting; shut this instance down.
-		log.Printf("applied update %s; relaunching and quitting", ver)
+		log.Printf("applied update %s; relaunching and quitting", pendingVer)
+		pendingPath, pendingVer = "", ""
 		quit()
 		return true
 	}
@@ -226,13 +216,13 @@ func onReady(exe string) {
 	// the user, but the tray keeps running. manual=false is the background path,
 	// which stays silent unless an update is actually ready.
 	checkForUpdate := func(manual bool) {
-		if !checking.CompareAndSwap(false, true) {
+		if !updateMu.TryLock() {
 			if manual {
 				notify.Info("Guise", "An update check is already in progress.")
 			}
 			return
 		}
-		defer checking.Store(false)
+		defer updateMu.Unlock()
 
 		cur := version.Short()
 		if !updater.IsReleaseBuild(cur) {
@@ -284,9 +274,7 @@ func onReady(exe string) {
 			return
 		}
 
-		updateMu.Lock()
 		pendingPath, pendingVer = path, rel.TagName
-		updateMu.Unlock()
 
 		mInstall.SetTitle("Install update " + rel.TagName)
 		mInstall.Show()
@@ -402,28 +390,20 @@ func onReady(exe string) {
 			case <-mUpdateNow.ClickedCh:
 				go checkForUpdate(true)
 			case <-mInstall.ClickedCh:
-				updateMu.Lock()
-				path, ver := pendingPath, pendingVer
-				updateMu.Unlock()
-				if path == "" {
-					continue // Nothing downloaded yet.
-				}
-				if !notify.Confirm("Guise", "Install update "+ver+" now?\n\nGuise will close and reopen.") {
+				if !updateMu.TryLock() {
+					notify.Info("Guise", "An update check is already in progress.")
 					continue
 				}
-				if installPending() {
-					return // Shutting down; otherwise the apply failed — keep running.
+				installed := pendingPath != "" &&
+					notify.Confirm("Guise", "Install update "+pendingVer+" now?\n\nGuise will close and reopen.") &&
+					installPending()
+				updateMu.Unlock()
+				if installed {
+					return
 				}
 			case <-mAutoUpdate.ClickedCh:
 				enable := !mAutoUpdate.Checked()
-				cfg, err := config.Load()
-				if err != nil {
-					log.Printf("load config for auto-update toggle: %v", err)
-					notify.Error("Guise", "Could not read the config to change this setting:\n"+err.Error())
-					continue
-				}
-				cfg.SetAutoUpdate(enable)
-				if err := config.Save(cfg); err != nil {
+				if err := config.Update(func(cfg *config.Config) { cfg.SetAutoUpdate(enable) }); err != nil {
 					log.Printf("save auto-update=%v: %v", enable, err)
 					notify.Error("Guise", "Could not save this setting:\n"+err.Error())
 					continue

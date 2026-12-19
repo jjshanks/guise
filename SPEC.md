@@ -556,7 +556,7 @@ The exe path is baked into the HKCU default-browser registration (§3), so it mu
 
 1. Move the running `guise.exe` aside to `guise.exe.old`.
 2. Move `guise.exe.new` into `guise.exe` (the registered path — unchanged).
-3. Launch the new `guise.exe --tray`, then quit this instance so only the new tray remains.
+3. Launch the new `guise.exe --tray --after-update`, then quit this instance. Only this replacement retries the singleton lock for up to 10 seconds while the old tray exits. If the launch fails, move the download back to `guise.exe.new` and restore the original executable.
 
 If step 2 fails, step 1 is rolled back so the registered path always resolves to a working binary. The leftover `guise.exe.old` cannot be deleted by the outgoing process (it is the image still executing); the **next** tray startup removes it (best-effort: it may take one more start if the old process is still exiting).
 
