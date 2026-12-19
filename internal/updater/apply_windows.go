@@ -51,7 +51,12 @@ func apply(curExe, newExe string, start func(string) error) error {
 			return fmt.Errorf("relaunching updated tray (%w), moving update back failed: %v", err, moveErr)
 		}
 		if rbErr := os.Rename(old, curExe); rbErr != nil {
-			return fmt.Errorf("relaunching updated tray (%w) and rollback failed: %v", err, rbErr)
+			// Keep the registered browser path populated even if the old
+			// image cannot be restored. The replacement may still route URLs.
+			if fallbackErr := os.Rename(newExe, curExe); fallbackErr != nil {
+				return fmt.Errorf("relaunching updated tray (%w), rollback failed (%v), restoring replacement failed: %v", err, rbErr, fallbackErr)
+			}
+			return fmt.Errorf("relaunching updated tray (%w), rollback failed (%v), replacement remains installed", err, rbErr)
 		}
 		return fmt.Errorf("relaunching updated tray: %w", err)
 	}

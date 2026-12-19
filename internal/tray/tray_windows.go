@@ -32,6 +32,8 @@ import (
 // infrequent, so a daily check is plenty and keeps API traffic negligible.
 const updateCheckInterval = 24 * time.Hour
 
+const updateBusyMessage = "An update is in progress. If an installation prompt is open, respond to it before trying again."
+
 // guiBusy serializes walk windows onto a single dedicated GUI thread: walk
 // expects all its windows on one OS thread, and only one window is open at a
 // time. guiQueue hands work to that thread.
@@ -201,6 +203,11 @@ func onReady(exe string) {
 		}
 		if err := updater.Apply(exe, pendingPath); err != nil {
 			log.Printf("apply update %s: %v", pendingVer, err)
+			// Rollback can consume the download to preserve the registered path.
+			if _, statErr := os.Stat(pendingPath); os.IsNotExist(statErr) {
+				pendingPath, pendingVer = "", ""
+				mInstall.Hide()
+			}
 			notify.Error("Guise", "Could not install the update:\n"+err.Error())
 			return false
 		}
@@ -218,7 +225,7 @@ func onReady(exe string) {
 	checkForUpdate := func(manual bool) {
 		if !updateMu.TryLock() {
 			if manual {
-				notify.Info("Guise", "An update check is already in progress.")
+				notify.Info("Guise", updateBusyMessage)
 			}
 			return
 		}
@@ -391,7 +398,7 @@ func onReady(exe string) {
 				go checkForUpdate(true)
 			case <-mInstall.ClickedCh:
 				if !updateMu.TryLock() {
-					notify.Info("Guise", "An update check is already in progress.")
+					notify.Info("Guise", updateBusyMessage)
 					continue
 				}
 				installed := pendingPath != "" &&

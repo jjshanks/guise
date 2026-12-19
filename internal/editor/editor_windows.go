@@ -18,7 +18,9 @@ import (
 
 	"guise/internal/chrome"
 	"guise/internal/config"
+	"guise/internal/notify"
 	"guise/internal/router"
+	"guise/internal/winutil"
 )
 
 // rulesModel adapts the rule slice to a walk TableView.
@@ -144,7 +146,12 @@ func Show() error {
 
 	cfg, err := config.Load()
 	if err != nil {
-		walk.MsgBox(nil, "Cannot open rules", err.Error()+"\n\nFix "+config.Path()+" and reopen the editor.", walk.MsgBoxIconError)
+		message := err.Error() + "\n\nGuise left " + config.Path() + " unchanged. Repair config.json or rename it to keep a backup and start fresh. Then reopen the editor.\n\nOpen the config folder?"
+		if notify.Confirm("Cannot open rules", message) {
+			if openErr := winutil.ShellOpen(config.Dir()); openErr != nil {
+				notify.Error("Cannot open config folder", config.Dir()+"\n\n"+openErr.Error())
+			}
+		}
 		return err
 	}
 	w.cfg = cfg

@@ -108,12 +108,14 @@ func TestRegisterFailFailsSoft(t *testing.T) {
 	if code := Run(testExe, f.deps()); code != 0 {
 		t.Fatalf("Run exit code = %d, want 0 even when register fails", code)
 	}
-	// Repair is skipped on a failed register, but autostart, tray, and deep link
-	// must still run.
-	for _, step := range []string{"autostart", "trayRunning", "spawn", "open:" + DefaultAppsDeepLink} {
+	// Only steps that depend on registration should be skipped.
+	for _, step := range []string{"autostart", "trayRunning", "spawn"} {
 		if !contains(f.calls, step) {
 			t.Errorf("step %q did not run after register failure; calls=%v", step, f.calls)
 		}
+	}
+	if contains(f.calls, "open:"+DefaultAppsDeepLink) {
+		t.Error("opened Default Apps after registration failed")
 	}
 	if contains(f.calls, "repair") {
 		t.Error("repair ran despite register failing")

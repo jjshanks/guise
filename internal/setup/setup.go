@@ -58,7 +58,7 @@ type Deps struct {
 // Run performs the --setup steps in order, each idempotent and fail-soft, and
 // returns the process exit code. It always returns 0: --setup is best-effort
 // onboarding, and a single failed step is logged and surfaced but never aborts
-// the rest (a failed register still lets autostart + tray + deep-link run, so
+// the rest (a failed register still lets autostart and tray run, so
 // the user is left as close to done as possible). Nothing here panics, and
 // every step's outcome lands in guise.log so a failed setup is reconstructable.
 func Run(exe string, d Deps) int {
@@ -106,11 +106,13 @@ func Run(exe string, d Deps) int {
 	// Step 4: open the default-apps Settings page so the user can finish the one
 	// step Windows 11 forbids automating. A failure isn't fatal — step 5 recites
 	// the manual path instead.
-	deepLinkOK := true
-	if err := d.OpenSettings(DefaultAppsDeepLink); err != nil {
-		deepLinkOK = false
+	deepLinkOK := false
+	if registerErr != nil {
+		log.Printf("setup: skipped Default Apps because registration failed")
+	} else if err := d.OpenSettings(DefaultAppsDeepLink); err != nil {
 		log.Printf("setup: open default-apps settings failed: %v", err)
 	} else {
+		deepLinkOK = true
 		log.Printf("setup: opened %s", DefaultAppsDeepLink)
 	}
 
@@ -129,7 +131,7 @@ func Run(exe string, d Deps) int {
 		}
 	}
 	d.Notify(appName, status)
-	log.Printf("setup: finished with %d failed registration, autostart or tray steps", len(failures))
+	log.Printf("setup: finished, settings_opened=%t", deepLinkOK)
 	return 0
 }
 

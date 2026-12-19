@@ -26,3 +26,26 @@ func TestRelaunchFailureRestoresExecutableAndDownload(t *testing.T) {
 		}
 	}
 }
+
+func TestFailedRollbackKeepsRegisteredPath(t *testing.T) {
+	exe := filepath.Join(t.TempDir(), "guise.exe")
+	for path, content := range map[string]string{exe: "original", exe + ".new": "replacement"} {
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	failure := errors.New("launch failed")
+	err := apply(exe, exe+".new", func(string) error {
+		// Make the original unavailable before rollback.
+		if err := os.Rename(oldPath(exe), exe+".backup"); err != nil {
+			t.Fatal(err)
+		}
+		return failure
+	})
+	if !errors.Is(err, failure) {
+		t.Fatalf("apply: %v", err)
+	}
+	if got, err := os.ReadFile(exe); err != nil || string(got) != "replacement" {
+		t.Fatalf("registered path contains %q, %v", got, err)
+	}
+}
