@@ -30,6 +30,15 @@ below.
   default exactly like a vanished directory (fail-closed). Surfaced in the rule
   editor as a "Match by account" dropdown. Documented as SPEC §4.1/§4.2 (#22).
 
+### Fixed
+- Updates initiated by this version give the replacement tray up to 10 seconds
+  to acquire the single-instance lock. Earlier releases through v0.7.0 did
+  not hold this lock. Installation protects the confirmed download and tries
+  to restore the previous executable if relaunch fails.
+- Saving rules preserves changes to the automatic update setting. The editor
+  leaves unreadable configuration files intact and offers to open their folder.
+- Setup reports failures together and skips Default Apps if registration fails.
+
 ## [0.7.0] - 2026-06-21
 
 ### Added

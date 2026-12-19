@@ -25,6 +25,12 @@ import (
 // it is the image this process is still executing — so CleanupOld removes it on
 // the next tray startup.
 func Apply(curExe, newExe string) error {
+	return apply(curExe, newExe, func(path string) error {
+		return exec.Command(path, "--tray", "--after-update").Start()
+	})
+}
+
+func apply(curExe, newExe string, start func(string) error) error {
 	old := oldPath(curExe)
 	_ = os.Remove(old) // Clear any leftover from a prior update.
 
@@ -39,7 +45,19 @@ func Apply(curExe, newExe string) error {
 		return fmt.Errorf("installing new exe: %w", err)
 	}
 
-	if err := exec.Command(curExe, "--tray").Start(); err != nil {
+	if err := start(curExe); err != nil {
+		// Keep the verified download available for the tray's retry action.
+		if moveErr := os.Rename(curExe, newExe); moveErr != nil {
+			return fmt.Errorf("relaunching updated tray (%w), moving update back failed: %v", err, moveErr)
+		}
+		if rbErr := os.Rename(old, curExe); rbErr != nil {
+			// Keep the registered browser path populated even if the old
+			// image cannot be restored. The replacement may still route URLs.
+			if fallbackErr := os.Rename(newExe, curExe); fallbackErr != nil {
+				return fmt.Errorf("relaunching updated tray (%w), rollback failed (%v), restoring replacement failed: %v", err, rbErr, fallbackErr)
+			}
+			return fmt.Errorf("relaunching updated tray (%w), rollback failed (%v), replacement remains installed", err, rbErr)
+		}
 		return fmt.Errorf("relaunching updated tray: %w", err)
 	}
 	return nil

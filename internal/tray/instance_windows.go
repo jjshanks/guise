@@ -2,7 +2,24 @@
 
 package tray
 
-import "golang.org/x/sys/windows"
+import (
+	"time"
+
+	"golang.org/x/sys/windows"
+)
+
+// Only an updater-launched tray may need to wait for its predecessor to
+// finish shutting down. Ordinary duplicate launches still exit immediately.
+func acquireTray(afterUpdate bool, acquire func() (func(), bool)) (func(), bool) {
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		release, ok := acquire()
+		if ok || !afterUpdate || !time.Now().Before(deadline) {
+			return release, ok
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
 
 // instanceMutexName names the per-session mutex that marks a running tray. The
 // Local\ namespace scopes it to the current login session, matching guise's

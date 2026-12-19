@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 )
 
 // Rule is a single ordered routing rule. Rules are evaluated top to bottom,
@@ -153,6 +154,22 @@ func Load() (*Config, error) {
 		cfg.Rewrites = []Rewrite{}
 	}
 	return &cfg, nil
+}
+
+// The editor and tray menu run on separate goroutines in the same tray.
+// Serialize their entire read-modify-write cycles, including the fresh Load.
+var updateMu sync.Mutex
+
+// Update changes only the caller's fields and leaves an unreadable file intact.
+func Update(edit func(*Config)) error {
+	updateMu.Lock()
+	defer updateMu.Unlock()
+	cfg, err := Load()
+	if err != nil {
+		return err
+	}
+	edit(cfg)
+	return Save(cfg)
 }
 
 // Save writes cfg to config.json atomically: it writes a temp file in the same

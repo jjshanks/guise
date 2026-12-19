@@ -231,6 +231,10 @@ Rules live in `%APPDATA%\Guise\config.json` and are edited from the tray
 rule that won (or "default"), the resolved profile, and the launch result. When
 a link opens in the "wrong" profile, the log shows exactly which rule won.
 
+The log includes both the original and rewritten URLs, even for incognito
+windows. Remove sensitive links, query parameters and account details before
+sharing logs.
+
 ## Layout
 
 ```

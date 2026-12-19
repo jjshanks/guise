@@ -556,7 +556,7 @@ The exe path is baked into the HKCU default-browser registration (§3), so it mu
 
 1. Move the running `guise.exe` aside to `guise.exe.old`.
 2. Move `guise.exe.new` into `guise.exe` (the registered path — unchanged).
-3. Launch the new `guise.exe --tray`, then quit this instance so only the new tray remains.
+3. Launch the new `guise.exe --tray --after-update`, then quit this instance. Only this replacement retries the singleton lock for up to 10 seconds while the old tray exits. If the launch fails, move the download back to `guise.exe.new` and restore the original executable. If restoring the original fails, try to put the replacement back at the registered path.
 
 If step 2 fails, step 1 is rolled back so the registered path always resolves to a working binary. The leftover `guise.exe.old` cannot be deleted by the outgoing process (it is the image still executing); the **next** tray startup removes it (best-effort: it may take one more start if the old process is still exiting).
 
@@ -616,14 +616,14 @@ It is a SETUP-family mode dispatched in `main_windows.go`, alongside `--register
 
 ### 16.1 The steps
 
-Performed in order, each idempotent and **fail-soft** (a failed step is logged and surfaced, but the rest still run — never a panic, never a partial-crash abort):
+Performed in order, each idempotent and **fail-soft** (a failed step is logged and surfaced, and independent steps still run):
 
 | # | Step | Reuses |
 |---|---|---|
 | 1 | Register the HKCU default-browser entries (and repair stale ProgIDs, as `--register` does) | `winreg.Register` + `winreg.RepairStaleDefaults` (§3.1, §3.4) |
 | 2 | Enable start-at-login | `winreg.SetAutostart` (§7) |
 | 3 | Spawn the tray detached, unless one is already running | `exec` + `tray.IsRunning` (§16.2) |
-| 4 | Open the Default Apps deep link | `winutil.ShellOpen("ms-settings:defaultapps")` — the same URI the tray's fix-default item uses (§3.3) |
+| 4 | Open the Default Apps deep link if registration succeeded | `winutil.ShellOpen("ms-settings:defaultapps")` — the same URI the tray's fix-default item uses (§3.3) |
 | 5 | Notify the user of the one remaining manual step | `notify.Info` (§10) |
 
 Step 1 calls the **existing** register routine — it never duplicates registry writes. Step 5 names only the manual step Windows reserves for the user (e.g. *"Guise is registered and running. Last step: in the Settings window that just opened, pick Guise and choose Set default."*); when guise is already the default it says so and names nothing. Detecting whether the user actually sets the default is the tray's existing job (its live §3.5 status item) — `--setup` does not block or poll.
@@ -640,4 +640,4 @@ Step 4 fails soft through a chain: the `ms-settings:defaultapps` deep link, fall
 
 ### 16.4 Failure handling & logging
 
-Every step's outcome is logged to `guise.log` (§9) in the one-line-per-event style, so a failed setup is fully reconstructable from the log. Any single step failing is logged, surfaced to the user, and continues where it makes sense (a failed register still runs autostart + tray + deep-link, leaving the user as close to done as possible). `--setup` always exits 0 — it is best-effort onboarding, not a gate.
+Every step's outcome is logged to `guise.log` (§9) in the one-line-per-event style, so a failed setup is fully reconstructable from the log. Any single step failing is logged, surfaced to the user, and continues where it makes sense (if registration fails, setup still enables autostart and starts the tray, but skips Default Apps because Guise may be missing from the list). `--setup` always exits 0 — it is best-effort onboarding, not a gate.

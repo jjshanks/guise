@@ -208,3 +208,35 @@ func TestSaveLoadRoundTripSource(t *testing.T) {
 		t.Errorf("sourceless rule should load with empty source, got %q", got.Rules[1].Source)
 	}
 }
+
+func TestConcurrentUpdatesPreserveBothSettings(t *testing.T) {
+	t.Setenv("APPDATA", t.TempDir())
+	errs := make(chan error, 2)
+	go func() { errs <- Update(func(c *Config) { c.SetAutoUpdate(false) }) }()
+	go func() { errs <- Update(func(c *Config) { c.Rules = []Rule{{ID: "work"}} }) }()
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+	c, err := Load()
+	if err != nil || c.AutoUpdateEnabled() || len(c.Rules) != 1 || c.Rules[0].ID != "work" {
+		t.Fatalf("lost a setting: %+v, %v", c, err)
+	}
+}
+
+func TestUpdatePreservesBrokenFile(t *testing.T) {
+	t.Setenv("APPDATA", t.TempDir())
+	if err := os.MkdirAll(Dir(), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(Path(), []byte("{bad"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Update(func(c *Config) { c.SetAutoUpdate(false) }); err == nil {
+		t.Fatal("expected load error")
+	}
+	if b, err := os.ReadFile(Path()); err != nil || string(b) != "{bad" {
+		t.Fatalf("original changed: %q, %v", b, err)
+	}
+}

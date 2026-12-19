@@ -108,12 +108,14 @@ func TestRegisterFailFailsSoft(t *testing.T) {
 	if code := Run(testExe, f.deps()); code != 0 {
 		t.Fatalf("Run exit code = %d, want 0 even when register fails", code)
 	}
-	// Repair is skipped on a failed register, but autostart, tray, and deep link
-	// must still run.
-	for _, step := range []string{"autostart", "trayRunning", "spawn", "open:" + DefaultAppsDeepLink} {
+	// Only steps that depend on registration should be skipped.
+	for _, step := range []string{"autostart", "trayRunning", "spawn"} {
 		if !contains(f.calls, step) {
 			t.Errorf("step %q did not run after register failure; calls=%v", step, f.calls)
 		}
+	}
+	if contains(f.calls, "open:"+DefaultAppsDeepLink) {
+		t.Error("opened Default Apps after registration failed")
 	}
 	if contains(f.calls, "repair") {
 		t.Error("repair ran despite register failing")
@@ -174,6 +176,26 @@ func TestFinalMessagePointsAtSettings(t *testing.T) {
 	last := f.notifications[len(f.notifications)-1]
 	if !strings.Contains(last, "Set default") {
 		t.Errorf("final message %q should name the Set default step", last)
+	}
+}
+
+func TestPartialSetupReportsFailures(t *testing.T) {
+	for _, tc := range []struct {
+		f    fakeDeps
+		want string
+	}{
+		{fakeDeps{registerErr: errors.New("reg")}, "Browser registration"},
+		{fakeDeps{spawnErr: errors.New("spawn")}, "tray could not start"},
+		{fakeDeps{autostartErr: errors.New("auto")}, "Start at login"},
+	} {
+		Run(testExe, tc.f.deps())
+		msg := tc.f.notifications[len(tc.f.notifications)-1]
+		if !strings.Contains(msg, tc.want) || strings.Contains(msg, "registered and running") || strings.Contains(msg, "Setup is complete") {
+			t.Errorf("misleading setup result: %q", msg)
+		}
+		if (tc.f.registerErr == nil) != strings.Contains(msg, "Set default") {
+			t.Errorf("incorrect settings guidance: %q", msg)
+		}
 	}
 }
 

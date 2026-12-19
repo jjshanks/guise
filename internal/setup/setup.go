@@ -11,7 +11,10 @@
 // never reach here (the whole binary is a stub, like the other SETUP modes).
 package setup
 
-import "log"
+import (
+	"log"
+	"strings"
+)
 
 // DefaultAppsDeepLink is the Settings URI --setup opens so the user can pick
 // Guise as their default browser — the same deep link the tray's "Default
@@ -55,7 +58,7 @@ type Deps struct {
 // Run performs the --setup steps in order, each idempotent and fail-soft, and
 // returns the process exit code. It always returns 0: --setup is best-effort
 // onboarding, and a single failed step is logged and surfaced but never aborts
-// the rest (a failed register still lets autostart + tray + deep-link run, so
+// the rest (a failed register still lets autostart and tray run, so
 // the user is left as close to done as possible). Nothing here panics, and
 // every step's outcome lands in guise.log so a failed setup is reconstructable.
 func Run(exe string, d Deps) int {
@@ -64,9 +67,11 @@ func Run(exe string, d Deps) int {
 	// Step 1: register the HKCU default-browser entries (idempotent — re-running
 	// overwrites the same values). On failure, keep going: the remaining steps
 	// are still worth doing.
-	if err := d.Register(exe); err != nil {
-		log.Printf("setup: register failed: %v", err)
-		d.Notify(appName, "Setup could not register Guise as a browser:\n\n"+err.Error()+"\n\nThe remaining setup steps will still run.")
+	var failures []string
+	registerErr := d.Register(exe)
+	if registerErr != nil {
+		log.Printf("setup: register failed: %v", registerErr)
+		failures = append(failures, "Browser registration failed. "+registerErr.Error())
 	} else {
 		log.Printf("setup: registered exe=%q", exe)
 		// Heal any stale ProgIDs from earlier installs, exactly as --register does.
@@ -77,6 +82,7 @@ func Run(exe string, d Deps) int {
 
 	// Step 2: enable start-at-login (idempotent — writes the same Run value).
 	if err := d.SetAutostart(true, exe); err != nil {
+		failures = append(failures, "Start at login could not be enabled. "+err.Error())
 		log.Printf("setup: enable start-at-login failed: %v", err)
 	} else {
 		log.Printf("setup: enabled start-at-login")
@@ -91,7 +97,7 @@ func Run(exe string, d Deps) int {
 	default:
 		if err := d.SpawnTray(exe); err != nil {
 			log.Printf("setup: spawn tray failed: %v", err)
-			d.Notify(appName, "Setup could not start the Guise tray:\n\n"+err.Error()+"\n\nYou can start it later by running: guise --tray")
+			failures = append(failures, "The tray could not start. "+err.Error())
 		} else {
 			log.Printf("setup: spawned tray")
 		}
@@ -100,32 +106,33 @@ func Run(exe string, d Deps) int {
 	// Step 4: open the default-apps Settings page so the user can finish the one
 	// step Windows 11 forbids automating. A failure isn't fatal — step 5 recites
 	// the manual path instead.
-	deepLinkOK := true
-	if err := d.OpenSettings(DefaultAppsDeepLink); err != nil {
-		deepLinkOK = false
+	deepLinkOK := false
+	if registerErr != nil {
+		log.Printf("setup: skipped Default Apps because registration failed")
+	} else if err := d.OpenSettings(DefaultAppsDeepLink); err != nil {
 		log.Printf("setup: open default-apps settings failed: %v", err)
 	} else {
+		deepLinkOK = true
 		log.Printf("setup: opened %s", DefaultAppsDeepLink)
 	}
 
-	// Step 5: tell the user the one manual step that remains (if any).
-	d.Notify(appName, finalMessage(exe, deepLinkOK, d.IsDefault))
-	log.Printf("setup: complete")
+	// Report partial completion once, without claiming a failed step succeeded.
+	status := "Guise is registered and running."
+	if len(failures) > 0 {
+		status = strings.Join(failures, "\n\n") + "\n\nRun guise --setup again to retry."
+	}
+	if registerErr == nil {
+		if isDef, err := d.IsDefault(exe); err == nil && isDef {
+			status += "\n\nGuise is already your default browser."
+		} else if deepLinkOK {
+			status += "\n\nIn Windows Settings, pick Guise and choose “Set default.”"
+		} else {
+			status += "\n\nOpen " + manualPath + "."
+		}
+	}
+	d.Notify(appName, status)
+	log.Printf("setup: finished, settings_opened=%t", deepLinkOK)
 	return 0
 }
 
 const appName = "Guise"
-
-// finalMessage names only the manual step the user must still do. If guise is
-// already the default browser there is nothing left to do; otherwise it points
-// at the just-opened Settings window, or — if the deep link failed — recites the
-// full click-path so the user is never stranded.
-func finalMessage(exe string, deepLinkOK bool, isDefault func(exe string) (bool, error)) string {
-	if isDef, err := isDefault(exe); err == nil && isDef {
-		return "Guise is registered and running, and it's already your default browser.\n\nSetup is complete."
-	}
-	if deepLinkOK {
-		return "Guise is registered and running.\n\nLast step: in the Windows Settings window that just opened, pick Guise and choose “Set default.”"
-	}
-	return "Guise is registered and running.\n\nLast step: open " + manualPath + ", pick Guise and choose “Set default.”"
-}

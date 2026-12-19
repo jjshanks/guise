@@ -18,7 +18,9 @@ import (
 
 	"guise/internal/chrome"
 	"guise/internal/config"
+	"guise/internal/notify"
 	"guise/internal/router"
+	"guise/internal/winutil"
 )
 
 // rulesModel adapts the rule slice to a walk TableView.
@@ -144,9 +146,13 @@ func Show() error {
 
 	cfg, err := config.Load()
 	if err != nil {
-		// Start from default on bad config so the editor can still be used to
-		// fix things; the save will replace the broken file.
-		cfg = config.Default()
+		message := err.Error() + "\n\nGuise left " + config.Path() + " unchanged. Repair config.json or rename it to keep a backup and start fresh. Then reopen the editor.\n\nOpen the config folder?"
+		if notify.Confirm("Cannot open rules", message) {
+			if openErr := winutil.ShellOpen(config.Dir()); openErr != nil {
+				notify.Error("Cannot open config folder", config.Dir()+"\n\n"+openErr.Error())
+			}
+		}
+		return err
 	}
 	w.cfg = cfg
 	w.profiles, _ = chrome.Profiles() // Best effort; dropdown may be empty.
@@ -816,7 +822,11 @@ func (w *window) onSave() {
 	w.writeBack()
 	w.writeBackRewrite()
 	w.cfg.ChromePath = w.chromePath.Text()
-	if err := config.Save(w.cfg); err != nil {
+	if err := config.Update(func(current *config.Config) {
+		current.ChromePath = w.cfg.ChromePath
+		current.Rules = w.cfg.Rules
+		current.Rewrites = w.cfg.Rewrites
+	}); err != nil {
 		walk.MsgBox(w.mw, "Save failed", err.Error(), walk.MsgBoxIconError)
 		return
 	}
