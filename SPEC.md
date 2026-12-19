@@ -322,7 +322,7 @@ Field notes:
 The URL predicate uses the URL after pre-match rewrites (§15).
 
 - **regex** searches anywhere in the full URL using Go RE2, case-sensitive unless changed with `(?i)`. Backreferences are unsupported. For example, `github\.com/foo` also matches `github.com/foobar`. Use `github\.com/foo(/|$)` to require a boundary.
-- **host** uses `net/url` to extract the hostname, ignoring credentials and port. Enter a bare ASCII DNS name or IP address. DNS names match case-insensitively at a label boundary, ignoring a trailing dot. Thus `github.com` includes `gist.github.com` and excludes `notgithub.com`. IP addresses match exactly. An unparseable URL cannot satisfy a host rule.
+- **host** uses `net/url` to extract the hostname, ignoring credentials and port. Enter a bare hostname or IP address. Hostnames may contain underscores. Both the pattern and the URL hostname undergo IDNA lookup normalization so Unicode and punycode spellings match. DNS names match case-insensitively at a label boundary, ignoring a trailing dot. Thus `github.com` includes `gist.github.com` and excludes `notgithub.com`. IP addresses match exactly. Only the authority is parsed after trimming surrounding whitespace. Invalid escapes in the path, query or fragment have no effect on host matching. A missing or invalid host cannot match.
 - **prefix** compares a literal, case-sensitive prefix of the full URL, including the scheme.
 - **wildcard** matches the entire URL case-sensitively. `*` matches zero or more characters and `?` matches exactly one, including slashes. Every other character is literal. For example, `*.github.com/*` matches `https://gist.github.com/a/b`. The router compiles this glob to anchored RE2.
 

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"unicode"
 
+	"golang.org/x/net/idna"
+
 	"guise/internal/config"
 )
 
@@ -49,27 +51,48 @@ func compilePattern(r config.Rule) (func(string) bool, error) {
 	return re.MatchString, nil
 }
 
-var hostLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+// Permit intranet underscores by checking the ASCII alphabet ourselves.
+var hostLookup = idna.New(idna.MapForLookup(), idna.BidiRule(),
+	idna.StrictDomainName(false), idna.VerifyDNSLength(true))
 
-func compileHost(pattern string) (func(string) bool, error) {
-	want := strings.TrimSuffix(strings.ToLower(pattern), ".")
-	ip, err := netip.ParseAddr(want)
+func normalizeHost(host string) (string, error) {
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return addr.String(), nil
+	}
+	ascii, err := hostLookup.ToASCII(host)
 	if err != nil {
-		for label := range strings.SplitSeq(want, ".") {
-			if len(want) > 253 || !hostLabel.MatchString(label) {
-				return nil, errors.New("enter a hostname without scheme, port or path")
-			}
+		return "", err
+	}
+	for _, c := range ascii {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || strings.ContainsRune("._-", c)) {
+			return "", fmt.Errorf("invalid hostname character %q", c)
 		}
 	}
+	return strings.TrimSuffix(ascii, "."), nil
+}
+
+// Stop before the path, query or fragment so malformed escapes there don't
+// prevent net/url from parsing the host, userinfo and port.
+var urlAuthority = regexp.MustCompile(`^([a-zA-Z][a-zA-Z0-9+.\-]*:)?//[^/?#]+`)
+
+func compileHost(pattern string) (func(string) bool, error) {
+	want, err := normalizeHost(pattern)
+	if err != nil {
+		return nil, err
+	}
+	wantIP, _ := netip.ParseAddr(want)
 	return func(raw string) bool {
-		u, err := url.Parse(raw)
+		u, err := url.Parse(urlAuthority.FindString(strings.TrimSpace(raw)))
+		if err != nil || u.Hostname() == "" {
+			return false
+		}
+		host, err := normalizeHost(u.Hostname())
 		if err != nil {
 			return false
 		}
-		host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
-		addr, err := netip.ParseAddr(host)
-		if ip.IsValid() || err == nil {
-			return ip == addr
+		hostIP, _ := netip.ParseAddr(host)
+		if wantIP.IsValid() || hostIP.IsValid() {
+			return wantIP == hostIP
 		}
 		return host == want || strings.HasSuffix(host, "."+want)
 	}, nil

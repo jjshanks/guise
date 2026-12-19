@@ -201,6 +201,16 @@ func TestMatchModes(t *testing.T) {
 		{"host", "github.com", "https://github.com@other.com/github.com", false},
 		{"host", "github.com", "https://github.com.other.com/", false},
 		{"host", "github.com", "https://github.com:bad/", false},
+		{"host", "github.com", "https://github.com/%zz", true},
+		{"host", "github.com", "https://github.com/#frag%zz", true},
+		{"host", "github.com", "  https://github.com", true},
+		{"host", "github.com", "https://github.com@other.com/%zz", false},
+		{"host", "github.com", "https://other.com/?next=https://github.com", false},
+		{"host", "build_server", "http://BUILD_SERVER:8080/", true},
+		{"host", "my_host.example.com", "https://my_host.example.com/", true},
+		{"host", "bücher.de", "https://shop.xn--bcher-kva.de/", true},
+		{"host", "xn--bcher-kva.de", "https://BÜCHER.de/", true},
+		{"host", "bücher.de", "https://notbücher.de/", false},
 		{"host", "127.0.0.1", "http://127.0.0.1:8000/", true},
 		{"host", "0.0.1", "http://127.0.0.1/", false},
 		{"prefix", "https://a.b/+", "https://a.b/+foo", true},
@@ -239,5 +249,12 @@ func TestInvalidModeOrPatternFallsThrough(t *testing.T) {
 		if ValidatePattern(bad) == nil || got.Rule != &c.Rules[1] || !strings.Contains(logs.String(), "skipping rule bad") {
 			t.Errorf("%+v: got rule %+v, logs %q", bad, got.Rule, logs.String())
 		}
+	}
+}
+
+func TestHostErrorIdentifiesCharacter(t *testing.T) {
+	err := ValidatePattern(config.Rule{Match: "host", Pattern: "*.github.com"})
+	if err == nil || !strings.Contains(err.Error(), "*") {
+		t.Fatalf("want diagnostic naming *, got %v", err)
 	}
 }

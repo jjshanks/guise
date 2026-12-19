@@ -210,6 +210,8 @@ Test URL shows the winning rule number and mode.
 | `wildcard` | `*.github.com/*` | Matches the entire URL, case-sensitive. `*` spans zero or more characters, `?` matches one. Both can match slashes. |
 | `regex` (default) | `github\.com/foo(/|$)` | Go RE2 searches anywhere, case-sensitive by default. Use `(?i)` to ignore case. Backreferences are unsupported. |
 
+Host rules accept intranet names such as `build_server` and treat Unicode
+and punycode names such as `bücher.de` and `xn--bcher-kva.de` as equivalent.
 Use `host` for domain rules. A wildcard can also match text in a path or query.
 Unknown modes and invalid patterns are logged and skipped.
 
