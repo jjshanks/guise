@@ -1,6 +1,9 @@
 package router
 
 import (
+	"bytes"
+	"log"
+	"strings"
 	"testing"
 
 	"guise/internal/config"
@@ -181,5 +184,60 @@ func TestMatchBlankRuleInertEvenWithSourceResolved(t *testing.T) {
 	got := Match(c, "https://example.com", "slack.exe")
 	if !got.Matched || got.Rule.ID != "real" {
 		t.Errorf("fully blank rule should stay inert: %+v", got)
+	}
+}
+
+func TestMatchModes(t *testing.T) {
+	for _, tt := range []struct {
+		mode, pattern, url string
+		want               bool
+	}{
+		{"", `github\.com`, "https://notgithub.com/", true},
+		{"regex", `github\.com`, "https://GitHub.com/", false},
+		{"regex", `github\.com`, "https://github.com/foo", true},
+		{"host", "github.com", "https://github.com/", true},
+		{"host", "GitHub.com", "https://gist.github.com:443/foo", true},
+		{"host", "github.com", "https://notgithub.com/", false},
+		{"host", "github.com", "https://github.com@other.com/github.com", false},
+		{"host", "github.com", "https://github.com.other.com/", false},
+		{"host", "github.com", "https://github.com:bad/", false},
+		{"host", "127.0.0.1", "http://127.0.0.1:8000/", true},
+		{"host", "0.0.1", "http://127.0.0.1/", false},
+		{"prefix", "https://a.b/+", "https://a.b/+foo", true},
+		{"prefix", "https://a.b/", "https://axb/", false},
+		{"prefix", "github.com", "https://github.com", false},
+		{"wildcard", "*.github.com/*", "https://gist.github.com/a/b", true},
+		{"wildcard", "*.github.com/*", "https://gistXgithub.com/", false},
+		{"wildcard", "https://x/[a]+?", "https://x/[a]+é", true},
+		{"wildcard", "https://x/?", "https://x/ab", false},
+		{"wildcard", "https://x/?", "https://x/", false},
+		{"wildcard", "github.com/*", "https://github.com/", false},
+	} {
+		t.Run(tt.mode+"/"+tt.url, func(t *testing.T) {
+			c := cfg(config.Rule{Enabled: true, Match: tt.mode, Pattern: tt.pattern})
+			if got := Match(c, tt.url, "").Matched; got != tt.want {
+				t.Errorf("pattern %q matched = %v, want %v", tt.pattern, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestInvalidModeOrPatternFallsThrough(t *testing.T) {
+	var logs bytes.Buffer
+	old := log.Writer()
+	log.SetOutput(&logs)
+	defer log.SetOutput(old)
+	for _, tt := range []struct{ mode, pattern string }{
+		{"unknown", ".*"}, {"unknown", ""}, {"regex", "["}, {"host", "*.github.com"},
+		{"host", "github..com"}, {"host", "https://github.com"}, {"host", "github.com:443"},
+		{"prefix", "https://x\n"}, {"wildcard", "*\x00"},
+	} {
+		logs.Reset()
+		bad := config.Rule{ID: "bad", Enabled: true, Match: tt.mode, Pattern: tt.pattern, Source: "slack"}
+		c := cfg(bad, config.Rule{ID: "next", Enabled: true, Match: "host", Pattern: "github.com", Source: "slack"})
+		got := Resolve(c, "https://github.com", "Slack.exe")
+		if ValidatePattern(bad) == nil || got.Rule != &c.Rules[1] || !strings.Contains(logs.String(), "skipping rule bad") {
+			t.Errorf("%+v: got rule %+v, logs %q", bad, got.Rule, logs.String())
+		}
 	}
 }

@@ -11,6 +11,9 @@ below.
 ## [Unreleased]
 
 ### Added
+- Rules can match a hostname and its subdomains, a literal URL prefix, or a
+  wildcard pattern (#15). Existing rules keep using regex. Test URL shows
+  which rule and mode won.
 - One-command setup: `guise --setup` collapses onboarding into a single,
   idempotent command — it registers guise as a browser, enables start-at-login,
   launches the tray, and opens the Windows Default Apps page, then exits. The one

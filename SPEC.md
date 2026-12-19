@@ -1,6 +1,6 @@
 # Guise — Technical Specification
 
-A Windows 11 application, written in Go, that registers itself as the default web browser, maps incoming URLs to Chrome profiles via regex rules, and exposes a system-tray UI for editing those rules.
+A Windows 11 application, written in Go, that registers itself as the default web browser, maps incoming URLs to Chrome profiles via routing rules, and exposes a system-tray UI for editing those rules.
 
 **Working name:** `guise` (binary: `guise.exe`)
 
@@ -8,7 +8,7 @@ A Windows 11 application, written in Go, that registers itself as the default we
 
 ## 1. Problem & behavior
 
-When the OS hands a URL to the default browser, this app intercepts it, matches the URL against an ordered list of regex rules, and launches Chrome with the profile bound to the first matching rule. **If nothing matches, it launches Chrome with no `--profile-directory` flag**, letting Chrome fall back to its own normal behavior (the last-focused profile window).
+When the OS hands a URL to the default browser, this app intercepts it, matches the URL against an ordered list of routing rules, and launches Chrome with the profile bound to the first matching rule. **If nothing matches, it launches Chrome with no `--profile-directory` flag**, letting Chrome fall back to its own normal behavior (the last-focused profile window).
 
 **Canonical example**
 
@@ -20,7 +20,7 @@ When the OS hands a URL to the default browser, this app intercepts it, matches 
 
 Rules are evaluated **top to bottom, first match wins**. This ordering is the entire mental model the user needs, so the UI must make order obvious and editable.
 
-Patterns are **unanchored** (see §5.3) — `github\.com/foo` matches anywhere in the URL string, so it would also catch `github.com/foobar`. Anchor with `^…$` when you need an exact boundary.
+Regex patterns are **unanchored** (see §5.3) — `github\.com/foo` matches anywhere in the URL string, so it would also catch `github.com/foobar`. Anchor with `^…$` when you need an exact boundary.
 
 ---
 
@@ -48,7 +48,7 @@ All registry writes target `HKEY_CURRENT_USER` (see §3), so **no mode ever need
                         │  ROUTE mode               │
                         │  1. load config           │
                         │  2. pre-rewrites (§15)    │
-                        │  3. regex match (ordered) │
+                        │  3. rule match (ordered)  │
                         │  4. resolve profile        │
                         │  5. delayed rewrites (§15)│
                         │  6. exec chrome.exe        │
@@ -302,7 +302,7 @@ An optional `"rewrites"` array (§15) sits alongside `"rules"`; it is omitted fr
 
 Field notes:
 - `rules` order **is** evaluation order.
-- `pattern` is a Go `regexp` (RE2) pattern, matched **unanchored** against the full URL string (§5.3). RE2 has no backreferences — document this so users don't paste PCRE.
+- `match` (optional) selects how to interpret `pattern` (§5.3). Accepted values are `regex`, `host`, `prefix` and `wildcard`. An omitted or empty value keeps the original `regex` behavior. Existing rules need no migration.
 - `profile_directory` stores the *directory* name (e.g. `Profile 3`); the editor shows the friendly name.
 - `profile_match` (optional, #22) binds the rule to a profile by **Google account** instead of by `profile_directory` — an object with `email` (exact account email) and/or `hosted_domain` (Workspace domain), e.g. `{ "email": "joe@acme.com" }` or `{ "hosted_domain": "acme.com" }`. It is resolved to the current directory at route time via `chrome.ResolveAccount` (§4.2), so it survives Chrome renumbering profiles across machines. When present (a non-empty `email` or `hosted_domain`) it **takes precedence** over `profile_directory`; an account that resolves to no current profile (removed, or Local State unreadable) drops to Chrome default exactly like a vanished directory (§10, fail-closed). `email` is consulted before `hosted_domain`. Omitted from the file when unset, so existing configs are untouched.
 - `incognito` opens the matched URL in a private window (`--incognito`). Combined with `profile_directory` it opens an incognito window for that profile; with no profile it is just `--incognito <url>`. It is independent of the profile fallback (a vanished profile still launches incognito). Omitted from the file when false, so existing configs are untouched.
@@ -315,14 +315,18 @@ Field notes:
 
 1. Iterate `rules` in order.
 2. Skip if `enabled == false`.
-3. Compile `pattern`. (In ROUTE mode each pattern is compiled at most once per run and matching stops at first hit, so there's nothing to cache — compile lazily as you iterate.)
-4. First rule whose pattern matches the URL → launch its `profile_directory`, stop.
+3. Validate the mode and pattern as each rule is reached. Log and skip unknown modes or invalid patterns. A blank pattern requires a source predicate (§5.4). Skip rules with neither predicate.
+4. The first rule satisfying both the URL and source constraints wins.
 5. **No match → launch `chrome.exe <url>` with no `--profile-directory` flag**, deferring to Chrome's own default behavior.
-6. If a pattern fails to compile → log a warning, skip that rule, continue. A broken rule must never break routing.
 
-Locked-in decisions:
-- **Matching is unanchored** (`regexp.MatchString` semantics): the pattern matches if it occurs *anywhere* in the URL. `github\.com/foo` therefore also matches `github.com/foobar`, `github.com/foo-archive`, etc. To pin a boundary, the user anchors explicitly — e.g. `github\.com/foo(/|$)` or `^https://github\.com/foo$`. This is the documented foot-gun; the editor's test panel (§6) exists to make it visible before it surprises you.
-- Matching is **case-sensitive** by default; users prefix `(?i)` for case-insensitive patterns.
+The URL predicate uses the URL after pre-match rewrites (§15).
+
+- **regex** searches anywhere in the full URL using Go RE2, case-sensitive unless changed with `(?i)`. Backreferences are unsupported. For example, `github\.com/foo` also matches `github.com/foobar`. Use `github\.com/foo(/|$)` to require a boundary.
+- **host** uses `net/url` to extract the hostname, ignoring credentials and port. Enter a bare ASCII DNS name or IP address. DNS names match case-insensitively at a label boundary, ignoring a trailing dot. Thus `github.com` includes `gist.github.com` and excludes `notgithub.com`. IP addresses match exactly. An unparseable URL cannot satisfy a host rule.
+- **prefix** compares a literal, case-sensitive prefix of the full URL, including the scheme.
+- **wildcard** matches the entire URL case-sensitively. `*` matches zero or more characters and `?` matches exactly one, including slashes. Every other character is literal. For example, `*.github.com/*` matches `https://gist.github.com/a/b`. The router compiles this glob to anchored RE2.
+
+Control characters are invalid in host, prefix and wildcard patterns.
 
 ### 5.4 Source-app matching (#16)
 
@@ -372,11 +376,11 @@ Quit
 A simple table-driven editor. Columns: `↑↓ (reorder) | Enabled | Pattern | Profile (dropdown) | Comment | Test | Delete`. Plus:
 - "Add rule" button.
 - Chrome path field (with auto-detect + browse).
-- Live regex validation: invalid patterns flagged inline (compile with `regexp.Compile`).
+- The URL match dropdown selects the mode (§5.3). The editor validates the pattern inline using the router’s validator.
 - An "Open in incognito" checkbox in the selected-rule detail pane: when set, a matched URL launches with `--incognito` (combined with the profile flag when a profile is chosen).
 - A "Source app (optional)" field in the selected-rule detail pane: a case-insensitive substring of the originating process image name (§5.4), e.g. `slack`. Blank = match any source.
 - A "Match by account" dropdown in the selected-rule detail pane (#22, §5.2): binds the rule to a profile by Google account (email/Workspace domain) instead of the on-disk directory, storing `profile_match` and overriding the "Profile" dropdown when set. It lists every signed-in discovered profile (by email) plus any account a rule already binds to that Chrome no longer reports, so an existing binding round-trips. Index 0 ("use the profile above") defers to the directory binding.
-- A "Test URL" field at the top, with an adjacent "from app" field that simulates the originating app so a source-matching rule previews meaningfully (blank = source undeterminable): type a URL and the matching row highlights (or it reports "no match → Chrome default"). The preview shows `[incognito]` when the matched rule opts in, so it's visible before a real click. Because matching is unanchored, this is the primary way to catch a pattern that's broader than intended.
+- A "Test URL" field at the top, with an adjacent "from app" field that simulates the originating app so a source-matching rule previews meaningfully (blank = source undeterminable): type a URL and the matching row highlights (or it reports "no match → Chrome default"). The preview shows `[incognito]` when the matched rule opts in, so it's visible before a real click. It identifies the winning rule by row number and mode, or shows “source only” for a blank pattern.
 - Save writes config.json atomically (write temp file in same dir, `os.Rename`).
 
 No default-profile control — the no-match case is fixed behavior (launch Chrome with no profile flag) and needs no configuration.
@@ -470,20 +474,10 @@ func route(url string) error {
     // enabled rewrites whose `delayed` flag is false; an empty list is a no-op.
     url, _ = applyRewrites(cfg.Rewrites, url, false /*delayed*/)
 
-    profileDir := ""                    // "" means: no --profile-directory flag
-    for _, r := range cfg.Rules {
-        if !r.Enabled {
-            continue
-        }
-        re, err := regexp.Compile(r.Pattern) // unanchored; skip-on-error
-        if err != nil {
-            log.Printf("skipping rule %s: bad pattern: %v", r.ID, err)
-            continue
-        }
-        if re.MatchString(url) {
-            profileDir, rule = r.ProfileDirectory, r.ID
-            break
-        }
+    result := Match(cfg, url, source.Current()) // ordered predicates (§5.3–5.4)
+    profileDir := result.ProfileDirectory
+    if result.Matched {
+        rule = result.Rule.ID
     }
     // A vanished or syntactically invalid profile falls back to Chrome default (§10).
 

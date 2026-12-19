@@ -4,7 +4,7 @@ package router
 
 import (
 	"log"
-	"regexp"
+
 	"strings"
 
 	"guise/internal/config"
@@ -36,7 +36,7 @@ type Result struct {
 //   - a fully blank rule (no pattern and no source) is skipped — an empty regex
 //     matches every URL, so an unfinished rule must not silently capture all
 //     routing (the editor warns about it too);
-//   - patterns are unanchored RE2 (regexp.MatchString) and case-sensitive;
+//   - patterns use the selected mode, defaulting to unanchored RE2;
 //   - source is a case-insensitive substring of the image name; an
 //     undeterminable source ("") leaves a source predicate unsatisfied, so the
 //     rule is skipped and matching fails open (§5.4);
@@ -59,18 +59,13 @@ func Match(cfg *config.Config, url, source string) Result {
 			// everything, so an unfinished rule must not hijack all routing.
 			continue
 		}
-		// Pattern predicate. An empty pattern is a wildcard here only because a
-		// non-empty Source makes the rule meaningful (source-only rule, §5.4);
-		// the blank-and-sourceless case was already filtered out above.
-		if r.Pattern != "" {
-			re, err := regexp.Compile(r.Pattern)
-			if err != nil {
-				log.Printf("skipping rule %s: bad pattern %q: %v", r.ID, r.Pattern, err)
-				continue
-			}
-			if !re.MatchString(url) {
-				continue
-			}
+		matches, err := compilePattern(*r)
+		if err != nil {
+			log.Printf("skipping rule %s: bad pattern %q (%s): %v", r.ID, r.Pattern, r.MatchMode(), err)
+			continue
+		}
+		if matches != nil && !matches(url) {
+			continue
 		}
 		// Source predicate (AND with the pattern). An undeterminable source fails
 		// open: the predicate is simply unsatisfied, so the rule is skipped and
