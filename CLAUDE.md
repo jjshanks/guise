@@ -26,7 +26,7 @@ go vet ./...
 $env:GUISE_REGISTRY_IT=1; go test ./internal/winreg/ -run RoundTrip
 
 # Regenerate embedded manifest + icon (committed as rsrc_windows_amd64.syso; rarely needed):
-go install github.com/akavel/rsrc@latest   # rsrc must be on PATH
+go install github.com/akavel/rsrc@v0.10.2   # rsrc must be on PATH
 go generate ./...
 
 # Canonical build: stamps the version from the nearest git tag (semver) into the binary.
@@ -40,6 +40,11 @@ which builds via `scripts/build.ps1` and publishes a GitHub Release (binary + SH
 the single source of version truth — `internal/version` is stamped from it via `-ldflags -X`, so
 `guise.exe --version` and the release always agree. Hyphenated tags (`v1.2.3-rc1`) are pre-releases.
 Don't hardcode a version constant in Go; let the tag flow through `scripts/build.ps1`.
+
+**Supply-chain pinning.** GitHub Actions are pinned to full commit SHAs with a trailing
+`# vX.Y.Z` comment (Dependabot bumps both); never reference an action by a mutable tag or branch.
+Go modules need no extra pinning: `go.sum` already locks every module by content hash, checked
+against sum.golang.org. Go tools are installed at an explicit version, never `@latest`.
 
 ## Architecture
 

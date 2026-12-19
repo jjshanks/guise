@@ -51,7 +51,7 @@ into the binary via `-ldflags -X`, always with `-H windowsgui`. A plain
 version as `dev`.
 
 `-H windowsgui` is essential — without it every link click flashes a console
-window. `go generate` needs `rsrc` on PATH: `go install github.com/akavel/rsrc@latest`.
+window. `go generate` needs `rsrc` on PATH: `go install github.com/akavel/rsrc@v0.10.2`.
 
 ## Versioning & releases
 
