@@ -5,14 +5,14 @@
 # guise
 
 A Windows 11 app that registers as the default web browser and routes each
-clicked URL to a specific Chrome profile by regex rule. One binary, three
+clicked URL to a specific Chrome profile by URL rule. One binary, three
 modes; a system-tray UI edits the rules. See [SPEC.md](SPEC.md) for the full
 design.
 
 ## How it works
 
 When you click a link anywhere in Windows, the shell hands the URL to
-`guise.exe`. It matches the URL against an ordered list of regex rules and
+`guise.exe`. It matches the URL against an ordered list of routing rules and
 launches Chrome with the profile bound to the **first matching rule**. If
 nothing matches, it launches Chrome with no `--profile-directory` flag, letting
 Chrome do its normal thing.
@@ -200,12 +200,21 @@ Rules live in `%APPDATA%\Guise\config.json` and are edited from the tray
 }
 ```
 
-- `pattern` is a **Go RE2** regex (the `regexp` package). RE2 has **no
-  backreferences** — don't paste PCRE.
-- Matching is **unanchored**: `github\.com/foo` also matches
-  `github.com/foobar`. Anchor a boundary with `^…$` or `(/|$)`. The editor's
-  "Test URL" field exists to catch over-broad patterns before they surprise you.
-- Matching is **case-sensitive**; prefix `(?i)` for case-insensitive.
+Choose **URL match** in the editor or set the optional `match` field on a rule.
+Test URL shows the winning rule number and mode.
+
+| `match` | Example `pattern` (as typed in the editor) | Behavior |
+| --- | --- | --- |
+| `host` | `github.com` | Includes `gist.github.com`, excludes `notgithub.com`. Ignores case and port. |
+| `prefix` | `https://github.com/foo/` | Literal, case-sensitive start of the URL. |
+| `wildcard` | `*.github.com/*` | Matches the entire URL, case-sensitive. `*` spans zero or more characters, `?` matches one. Both can match slashes. |
+| `regex` (default) | `github\.com/foo(/|$)` | Go RE2 searches anywhere, case-sensitive by default. Use `(?i)` to ignore case. Backreferences are unsupported. |
+
+Host rules accept intranet names such as `build_server` and treat Unicode
+and punycode names such as `bücher.de` and `xn--bcher-kva.de` as equivalent.
+Use `host` for domain rules. A wildcard can also match text in a path or query.
+Unknown modes and invalid patterns are logged and skipped.
+
 - `profile_directory` is the on-disk folder name (`Default`, `Profile 1`, …),
   not the friendly Chrome name. The editor's dropdown bridges the two.
 - `profile_match` (optional) binds the rule to a profile by **Google account**
@@ -240,7 +249,7 @@ sharing logs.
 ```
 main_windows.go            mode dispatch (ROUTE / TRAY / SETUP)
 internal/config            config schema, load, atomic save (§5)
-internal/router            ordered RE2 matching + ROUTE-mode launch (§5.3, §12)
+internal/router            ordered URL matching + ROUTE-mode launch (§5.3, §12)
 internal/chrome            profile discovery + chrome.exe resolution (§4)
 internal/source            originating-app lookup: process-tree walk (§5.4)
 internal/winreg            HKCU registration, default detection, autostart (§3, §7)

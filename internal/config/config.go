@@ -17,7 +17,8 @@ import (
 type Rule struct {
 	ID               string `json:"id"`
 	Enabled          bool   `json:"enabled"`
-	Pattern          string `json:"pattern"`             // Go RE2 pattern, matched unanchored.
+	Match            string `json:"match,omitempty"` // Empty retains legacy regex semantics.
+	Pattern          string `json:"pattern"`
 	ProfileDirectory string `json:"profile_directory"`   // On-disk dir name, e.g. "Profile 3".
 	Incognito        bool   `json:"incognito,omitempty"` // Open the matched URL in an incognito window. Omitempty + default-false keeps existing configs byte-identical.
 	// ProfileMatch optionally selects the profile by Google account (#22, §4.1)
@@ -38,6 +39,15 @@ type Rule struct {
 	// without a source predicate byte-identical.
 	Source  string `json:"source,omitempty"`
 	Comment string `json:"comment"`
+}
+
+// MatchMode returns the effective mode without changing the on-disk default.
+// Preserve unknown modes so the router can reject them and the editor can fix them.
+func (r Rule) MatchMode() string {
+	if r.Match == "" {
+		return "regex"
+	}
+	return r.Match
 }
 
 // ProfileMatch selects a Chrome profile by Google account rather than by the

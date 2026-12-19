@@ -10,7 +10,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/lxn/walk"
@@ -89,6 +89,7 @@ func (m *rewritesModel) Value(row, col int) interface{} {
 }
 
 type window struct {
+	matchCB  *walk.ComboBox
 	mw       *walk.MainWindow
 	cfg      *config.Config
 	profiles []chrome.Profile
@@ -323,8 +324,11 @@ func (w *window) build() error {
 								Layout: d.Grid{Columns: 2},
 								Children: []d.Widget{
 									d.CheckBox{AssignTo: &w.enabledCB, Text: "Enabled", OnCheckedChanged: w.writeBack, ColumnSpan: 2},
-									d.Label{Text: "Pattern (RE2, unanchored, case-sensitive):"},
-									d.LineEdit{AssignTo: &w.patternEd, OnTextChanged: w.onPatternChanged},
+									d.Label{Text: "URL match:"},
+									d.ComboBox{AssignTo: &w.matchCB, Model: matchModes, OnCurrentIndexChanged: w.writeBack,
+										ToolTipText: "regex searches anywhere (RE2). host includes subdomains. prefix starts at the scheme. wildcard matches the whole URL with * and ?."},
+									d.Label{Text: "Pattern:"},
+									d.LineEdit{AssignTo: &w.patternEd, OnTextChanged: w.writeBack},
 									d.Label{Text: ""},
 									d.Label{AssignTo: &w.patternErr, Text: ""},
 									d.Label{Text: "Profile:"},
@@ -545,6 +549,8 @@ func (w *window) matchForAccountIndex(i int) *config.ProfileMatch {
 	return &m
 }
 
+var matchModes = []string{"regex", "host", "prefix", "wildcard"}
+
 func (w *window) onSelect() {
 	w.current = w.tv.CurrentIndex()
 	w.populate()
@@ -556,6 +562,7 @@ func (w *window) populate() {
 	defer func() { w.loading = false }()
 
 	if w.current < 0 || w.current >= len(w.cfg.Rules) {
+		w.matchCB.SetCurrentIndex(0)
 		w.enabledCB.SetChecked(false)
 		w.patternEd.SetText("")
 		w.commentEd.SetText("")
@@ -567,6 +574,7 @@ func (w *window) populate() {
 		return
 	}
 	r := w.cfg.Rules[w.current]
+	w.matchCB.SetCurrentIndex(slices.Index(matchModes, r.MatchMode()))
 	w.enabledCB.SetChecked(r.Enabled)
 	w.patternEd.SetText(r.Pattern)
 	w.commentEd.SetText(r.Comment)
@@ -574,7 +582,7 @@ func (w *window) populate() {
 	w.accountCB.SetCurrentIndex(w.accountComboIndex(r.ProfileMatch))
 	w.incognitoCB.SetChecked(r.Incognito)
 	w.sourceEd.SetText(r.Source)
-	w.validatePattern(r.Pattern)
+	w.validatePattern(r)
 }
 
 // writeBack copies the detail widgets into the current rule and refreshes the
@@ -585,6 +593,10 @@ func (w *window) writeBack() {
 	}
 	r := &w.cfg.Rules[w.current]
 	r.Enabled = w.enabledCB.Checked()
+	// Preserve an unknown mode (no selection) until the user replaces it.
+	if i := w.matchCB.CurrentIndex(); i >= 0 && matchModes[i] != r.MatchMode() {
+		r.Match = matchModes[i]
+	}
 	r.Pattern = w.patternEd.Text()
 	r.Comment = w.commentEd.Text()
 	r.ProfileDirectory = w.profileForComboIndex(w.profileCB.CurrentIndex())
@@ -593,24 +605,17 @@ func (w *window) writeBack() {
 	r.ProfileMatch = w.matchForAccountIndex(w.accountCB.CurrentIndex())
 	r.Incognito = w.incognitoCB.Checked()
 	r.Source = w.sourceEd.Text()
+	w.validatePattern(*r)
 	w.model.PublishRowChanged(w.current)
 }
 
-func (w *window) onPatternChanged() {
-	w.validatePattern(w.patternEd.Text())
-	w.writeBack()
-}
-
-// validatePattern flags an invalid RE2 pattern inline (§6.2 live validation).
-// An empty pattern is called out specifically: routing now skips blank rules
-// (see router.Match), so the editor warns rather than leaving the field silent.
-func (w *window) validatePattern(pattern string) {
-	if pattern == "" {
+func (w *window) validatePattern(r config.Rule) {
+	if err := router.ValidatePattern(r); err != nil {
+		w.patternErr.SetText("⚠ " + err.Error())
+	} else if r.Pattern == "" && r.Source == "" {
 		w.patternErr.SetText("⚠ empty pattern — this rule is ignored")
-		return
-	}
-	if _, err := regexp.Compile(pattern); err != nil {
-		w.patternErr.SetText("⚠ invalid regex: " + err.Error())
+	} else if r.Pattern == "" {
+		w.patternErr.SetText("✓ source only")
 	} else {
 		w.patternErr.SetText("✓ valid")
 	}
@@ -674,16 +679,22 @@ func (w *window) onTest() {
 
 	// Clear any stale highlight first; only a real match re-selects a row below.
 	w.tv.SetCurrentIndex(-1)
+	winner := ""
 	if r.Rule != nil {
 		for i := range w.cfg.Rules {
 			if &w.cfg.Rules[i] == r.Rule {
+				mode := r.Rule.MatchMode()
+				if r.Rule.Pattern == "" {
+					mode = "source only"
+				}
+				winner = fmt.Sprintf("Rule %d (%s) ", i+1, mode)
 				w.tv.SetCurrentIndex(i)
 				break
 			}
 		}
 	}
 
-	msg := "→ " + w.friendlyName(r.ProfileDirectory)
+	msg := winner + "→ " + w.friendlyName(r.ProfileDirectory)
 	if r.Incognito {
 		// Reflect the incognito flag so it's visible before a real click (§6.2).
 		msg += " [incognito]"

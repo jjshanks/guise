@@ -5,6 +5,8 @@ package editor
 import (
 	"os"
 	"runtime"
+	"slices"
+	"strings"
 	"testing"
 
 	"guise/internal/config"
@@ -82,7 +84,13 @@ func TestEditorIncognitoWriteBackGUI(t *testing.T) {
 	afterBuild = func(w *window) {
 		defer w.mw.Close()
 		w.onAdd() // selects the new rule in the detail pane.
+		w.matchCB.SetCurrentIndex(slices.Index(matchModes, "host"))
 		w.patternEd.SetText("x.com")
+		w.testEd.SetText("https://sub.x.com/")
+		w.onTest()
+		if msg := w.testResult.Text(); !strings.Contains(msg, "Rule 1 (host)") {
+			t.Errorf("unexpected preview %q", msg)
+		}
 		w.incognitoCB.SetChecked(true)
 		w.writeBack() // mirrors the OnCheckedChanged handler.
 		w.onSave()
@@ -100,7 +108,7 @@ func TestEditorIncognitoWriteBackGUI(t *testing.T) {
 	if len(got.Rules) != 1 {
 		t.Fatalf("got %d saved rules, want 1", len(got.Rules))
 	}
-	if r := got.Rules[0]; !r.Incognito || r.Pattern != "x.com" {
-		t.Fatalf("saved rule lost edits: pattern=%q incognito=%v, want x.com / true", r.Pattern, r.Incognito)
+	if r := got.Rules[0]; r.Match != "host" || !r.Incognito || r.Pattern != "x.com" {
+		t.Fatalf("saved rule lost edits: %+v", r)
 	}
 }
