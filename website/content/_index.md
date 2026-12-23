@@ -31,7 +31,7 @@ it into the right window. `guise` skips all of that.
 
 ## Highlights
 
-- **Regex routing** — ordered rules, first match wins, full RE2 syntax.
+- **Regex routing** — ordered rules, first match wins, Go RE2 syntax.
 - **Per-profile** — bind any rule to any Chrome profile you have.
 - **Source app** — match on the app the link came from, such as Slack, alone or
   together with a URL pattern.
@@ -39,11 +39,9 @@ it into the right window. `guise` skips all of that.
 - **URL rewrites** — find and replace text in a URL before it opens, e.g.
   `x.com` → `xcancel.com`.
 - **No elevation** — HKCU only; no UAC prompt, no admin install.
-- **Fails open** — bad config or a vanished profile never breaks a click; it
-  just falls back to launching Chrome normally.
+- **Fails open** — a malformed config file or a vanished profile doesn't stop a
+  click; it falls back to launching Chrome normally.
 - **Tray editor** — add, reorder and test rules from a system-tray UI.
-- **Default-browser watchdog** — the tray warns you if Windows switches your
-  default browser away from guise.
 - **Updates** — the tray checks GitHub Releases, verifies the download and
   installs it when you confirm. winget installs update through winget instead.
 
