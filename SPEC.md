@@ -156,7 +156,9 @@ the only self-service remedy is to repair the *ProgID's class*.
 that, for `http` and `https`, reads the ProgID named by both `UserChoice` and `UserChoiceLatest`,
 and for any non-`GuiseHTML` ProgID whose `HKCU\SOFTWARE\Classes\<ProgID>\shell\open\command` points
 at a missing exe, rewrites that command to launch the current `guise.exe` — turning the stale ProgID
-into a working alias. It is scoped to ProgIDs that already have an HKCU class command, so
+into a working alias. "Missing" must be certain: an absolute path to an `.exe` that is not found on a
+volume that is reachable. A bare name, an unparseable command, an access error or an offline drive
+leaves the class alone. It is scoped to ProgIDs that already have an HKCU class command, so
 system-managed ProgIDs in HKLM (`ChromeHTML`, `MSEdgeHTM`) are never hijacked, and it fails soft
 (per-ProgID errors are logged and skipped — never block registration or routing).
 
@@ -180,14 +182,14 @@ returns one of three states:
 - **`HealthDefault`** — guise is the working https handler (identical to `IsDefault` true).
 - **`HealthRepairable`** — not default, but the active handler names a **repointable** ProgID: one
   with an `HKCU\SOFTWARE\Classes\<ProgID>\shell\open\command` that is `GuiseHTML` itself, launches
-  another copy of `guise.exe`, or launches an exe that no longer exists. An HKCU class alone is not
+  another copy of `guise.exe`, or launches an exe known to be deleted (3.4). An HKCU class alone is not
   enough, because per-user installs of Firefox and Chrome register there too. Repointing that class at the current `guise.exe` — all HKCU, no elevation — restores clicks.
 - **`HealthNotDefault`** — the chosen handler is **foreign**: a system ProgID like `MSEdgeHTM`
   (defined in HKLM, which apps cannot repoint) or another browser's working per-user class (which
   guise must not repoint). The user must re-choose guise.
 
-A foreign ProgID in **either** populated key forces `HealthNotDefault`, since clicks resolved through
-it never reach guise no matter what class we rewrite.
+Only the authoritative ProgID (3.3) decides the verdict. A foreign legacy `UserChoice` beside a
+`UserChoiceLatest` naming guise neither breaks routing nor blocks repair (#29).
 
 **Spec requirement.** On a runtime **healthy → broken** transition (and only that edge, so a
 persistently-broken state never re-nags), the tray raises an **actionable notification** (§10). The

@@ -9,6 +9,7 @@ package winreg
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -189,7 +190,7 @@ func HealthCheck(exe string) (Health, error) {
 	if err != nil {
 		return HealthNotDefault, fmt.Errorf("reading UserChoiceLatest ProgId: %w", err)
 	}
-	return decideHealth(exe, uc, latest, handlerExe, fileExists), nil
+	return decideHealth(exe, uc, latest, handlerExe, exeDeleted), nil
 }
 
 // decideHealth is the pure verdict behind HealthCheck, split from registry I/O
@@ -198,11 +199,11 @@ func HealthCheck(exe string) (Health, error) {
 // since that is the only handler Windows resolves clicks through: a stale legacy
 // UserChoice beside a valid UserChoiceLatest neither breaks routing nor blocks
 // repair (#29). resolve maps a ProgID to the exe its HKCU class command would
-// launch (""=none, i.e. a system ProgID with no HKCU class), and exists reports
-// whether that exe is still on disk. The state is repairable only when canRepoint
+// launch (""=none, i.e. a system ProgID with no HKCU class), and deleted reports
+// whether that exe is known to be gone. The state is repairable only when canRepoint
 // allows rewriting the authoritative ProgID's class; any other handler belongs to
 // another browser and is HealthNotDefault.
-func decideHealth(exe, ucProgID, latestProgID string, resolve func(string) string, exists func(string) bool) Health {
+func decideHealth(exe, ucProgID, latestProgID string, resolve func(string) string, deleted func(string) bool) Health {
 	pid := authoritativeProgID(ucProgID, latestProgID)
 	if pid == "" {
 		return HealthNotDefault // no handler recorded at all.
@@ -211,7 +212,7 @@ func decideHealth(exe, ucProgID, latestProgID string, resolve func(string) strin
 	if samePath(handler, exe) {
 		return HealthDefault // the active handler already launches this exe.
 	}
-	if handler == "" || !canRepoint(pid, handler, exists) {
+	if !canRepoint(pid, handler, deleted) {
 		// No HKCU class command (a system-managed handler or unknown ProgID), or
 		// another browser's working per-user class. Not ours to repoint.
 		return HealthNotDefault
@@ -223,16 +224,14 @@ func decideHealth(exe, ucProgID, latestProgID string, resolve func(string) strin
 // currently launches handler. An HKCU class alone does not make a ProgID ours:
 // per-user installs of Firefox and Chrome register there too, and rewriting
 // theirs would hijack a working browser. guise may only touch its own ProgID, a
-// class launching another copy of guise.exe, or one whose exe is gone (a dead
-// alias from an earlier registration, §3.4).
-func canRepoint(pid, handler string, exists func(string) bool) bool {
-	if strings.EqualFold(pid, progID) {
-		return true
-	}
-	if handler == "" {
-		return false // Unparseable command: ownership unknown, leave it alone.
-	}
-	return strings.EqualFold(filepath.Base(handler), "guise.exe") || !exists(handler)
+// class launching another copy of guise.exe, or one whose exe is known to be
+// deleted (a dead alias from an earlier registration, §3.4). handler is "" when
+// the class is absent or its command cannot be parsed: that is still ours to fix
+// for guise's own ProgID, and never for anyone else's.
+func canRepoint(pid, handler string, deleted func(string) bool) bool {
+	return strings.EqualFold(pid, progID) ||
+		strings.EqualFold(filepath.Base(handler), "guise.exe") ||
+		deleted(handler)
 }
 
 // handlerExe returns the exe that progID's HKCU class shell\open\command would
@@ -290,9 +289,9 @@ func RepairStaleDefaults(exe string) []string {
 }
 
 // repairProgIDs rewrites the shell\open\command of each candidate ProgID that
-// has an HKCU class command whose exe is missing, pointing it at exe. ProgIDs
-// without an HKCU class command (system-managed) or whose handler still exists
-// are left untouched. Split out from RepairStaleDefaults so tests can drive it
+// has an HKCU class command whose exe is deleted, pointing it at exe. ProgIDs
+// without an HKCU class command (system-managed) or whose handler is not known to
+// be gone (see exeDeleted) are left untouched. Split out from RepairStaleDefaults so tests can drive it
 // with throwaway ProgIDs without writing the real UserChoice keys.
 func repairProgIDs(exe string, candidates []string) []string {
 	var repaired []string
@@ -309,8 +308,8 @@ func repairProgIDs(exe string, candidates []string) []string {
 			// No HKCU class command: not one of ours (system-managed). Leave it.
 			continue
 		}
-		if handler := exeFromCommand(cmd); handler == "" || fileExists(handler) {
-			continue // Still resolvable — nothing to repair.
+		if !exeDeleted(exeFromCommand(cmd)) {
+			continue // Still resolvable, or we can't tell — leave it.
 		}
 		if err := setString(cmdKey, "", command(exe)); err != nil {
 			log.Printf("repair stale ProgID %q: %v", pid, err)
@@ -366,7 +365,7 @@ func repointProgIDs(exe string, candidates []string) []string {
 		if samePath(handler, exe) {
 			continue // Already launches the current exe — nothing to repoint.
 		}
-		if !canRepoint(pid, handler, fileExists) {
+		if !canRepoint(pid, handler, exeDeleted) {
 			continue // Another browser's working per-user class. Leave it.
 		}
 		if err := setString(cmdKey, "", command(exe)); err != nil {
@@ -457,12 +456,21 @@ func exeFromCommand(cmd string) string {
 	return exe
 }
 
-// fileExists reports whether path resolves to an existing regular file. A
-// leftover install *directory* (binary removed but folder intact) must still
-// count as a stale handler, since the shell command can no longer launch it.
-func fileExists(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && !info.IsDir()
+// exeDeleted reports whether path, parsed from a class command, is an executable
+// known to be gone. Callers rewrite the class on true, so any doubt is false:
+//   - a bare name may resolve through PATH or App Paths, and an unquoted path
+//     with spaces parses to a fragment like C:\Program;
+//   - a stat error other than not-found (e.g. access denied) proves nothing;
+//   - on an unplugged drive or offline share, everything looks not-found.
+func exeDeleted(path string) bool {
+	if !filepath.IsAbs(path) || !strings.EqualFold(filepath.Ext(path), ".exe") {
+		return false
+	}
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	_, err := os.Stat(filepath.VolumeName(path) + `\`)
+	return err == nil
 }
 
 // SetAutostart toggles the login autostart Run value (§7). When enabled it

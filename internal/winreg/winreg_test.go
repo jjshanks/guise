@@ -3,6 +3,8 @@
 package winreg
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -113,7 +115,7 @@ func TestDecideHealth(t *testing.T) {
 			return ""
 		}
 	}
-	exists := func(path string) bool { return !strings.Contains(path, `\urlrouter\`) }
+	deleted := func(path string) bool { return strings.Contains(path, `\urlrouter\`) }
 	tests := []struct {
 		name   string
 		uc     string
@@ -139,7 +141,7 @@ func TestDecideHealth(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := decideHealth(exe, tt.uc, tt.latest, resolve, exists); got != tt.want {
+			if got := decideHealth(exe, tt.uc, tt.latest, resolve, deleted); got != tt.want {
 				t.Errorf("decideHealth(uc=%q, latest=%q) = %v, want %v", tt.uc, tt.latest, got, tt.want)
 			}
 		})
@@ -149,13 +151,13 @@ func TestDecideHealth(t *testing.T) {
 // TestCanRepoint covers the guard that keeps the watchdog off other browsers'
 // per-user classes (§3.5).
 func TestCanRepoint(t *testing.T) {
-	present := func(string) bool { return true }
-	gone := func(string) bool { return false }
+	present := func(string) bool { return false }
+	gone := func(string) bool { return true }
 	tests := []struct {
 		name    string
 		pid     string
 		handler string
-		exists  func(string) bool
+		deleted func(string) bool
 		want    bool
 	}{
 		{"own progid, any existing target", "GuiseHTML", `C:\A\other.exe`, present, true},
@@ -163,12 +165,58 @@ func TestCanRepoint(t *testing.T) {
 		{"alias to another guise copy", "URLRouterHTML", `C:\Old\Guise.exe`, present, true},
 		{"alias to a deleted exe", "URLRouterHTML", `C:\Old\urlrouter.exe`, gone, true},
 		{"another installed browser", "FirefoxURL-1", `C:\F\firefox.exe`, present, false},
-		{"foreign unparseable command", "FirefoxURL-1", "", gone, false},
+		{"foreign unparseable command", "FirefoxURL-1", "", exeDeleted, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := canRepoint(tt.pid, tt.handler, tt.exists); got != tt.want {
+			if got := canRepoint(tt.pid, tt.handler, tt.deleted); got != tt.want {
 				t.Errorf("canRepoint(%q, %q) = %v, want %v", tt.pid, tt.handler, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestDecideHealthMalformedOwnCommand: guise's own class with a command that
+// cannot be parsed must be repaired, not handed to Default Apps, where choosing
+// the same broken registration would not fix it.
+func TestDecideHealthMalformedOwnCommand(t *testing.T) {
+	resolve := func(string) string { return exeFromCommand(`"C:\Apps\Guise\guise.exe`) }
+	if got := decideHealth(`C:\Apps\Guise\guise.exe`, "", progID, resolve, exeDeleted); got != HealthRepairable {
+		t.Errorf("health = %v, want HealthRepairable", got)
+	}
+}
+
+func TestExeDeleted(t *testing.T) {
+	dir := t.TempDir()
+	present := filepath.Join(dir, "present.exe")
+	if err := os.WriteFile(present, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A drive letter with nothing mounted, if this machine has one.
+	unmounted := ""
+	for c := 'Z'; c >= 'D'; c-- {
+		if _, err := os.Stat(string(c) + `:\`); os.IsNotExist(err) {
+			unmounted = string(c) + `:\Browser\browser.exe`
+			break
+		}
+	}
+	tests := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{"deleted exe", filepath.Join(dir, "gone.exe"), true},
+		{"deleted install dir", filepath.Join(dir, "gone", "app.exe"), true},
+		{"present exe", present, false},
+		{"bare name resolved via PATH", "rundll32.exe", false},
+		{"fragment of an unquoted path", filepath.Join(dir, "Program"), false},
+		{"unmounted drive", unmounted, false},
+		{"empty", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := exeDeleted(tt.path); got != tt.want {
+				t.Errorf("exeDeleted(%q) = %v, want %v", tt.path, got, tt.want)
 			}
 		})
 	}
