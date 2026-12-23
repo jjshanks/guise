@@ -305,6 +305,7 @@ An optional `"rewrites"` array (§15) sits alongside `"rules"`; it is omitted fr
 ```
 
 Field notes:
+- The file is UTF-8. A leading byte order mark is accepted, since Windows editors and PowerShell 5.1 add one.
 - `rules` order **is** evaluation order.
 - `match` (optional) selects how to interpret `pattern` (§5.3). Accepted values are `regex`, `host`, `prefix` and `wildcard`. An omitted or empty value keeps the original `regex` behavior. Existing rules need no migration.
 - `profile_directory` stores the *directory* name (e.g. `Profile 3`); the editor shows the friendly name.

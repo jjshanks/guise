@@ -4,6 +4,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -152,6 +153,10 @@ func Load() (*Config, error) {
 	if err != nil {
 		return Default(), fmt.Errorf("reading config: %w", err)
 	}
+
+	// Windows editors and PowerShell 5.1 (-Encoding utf8) prepend a UTF-8 BOM,
+	// which encoding/json rejects. A hand edit must not disable every rule.
+	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 
 	var cfg Config
 	if err := json.Unmarshal(data, &cfg); err != nil {

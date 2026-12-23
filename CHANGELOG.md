@@ -43,6 +43,8 @@ below.
   to restore the previous executable if relaunch fails.
 - Saving rules preserves changes to the automatic update setting. The editor
   leaves unreadable configuration files intact and offers to open their folder.
+- A `config.json` saved with a UTF-8 byte order mark, as PowerShell 5.1 does,
+  now loads. Previously every link went to Chrome's default profile.
 - Setup reports failures together and skips Default Apps if registration fails.
 
 ### Security
