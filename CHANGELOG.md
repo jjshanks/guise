@@ -42,6 +42,10 @@ below.
   leaves unreadable configuration files intact and offers to open their folder.
 - Setup reports failures together and skips Default Apps if registration fails.
 
+### Security
+- Builds now use Go 1.26.12, picking up standard library security fixes in the
+  HTTP, TLS and certificate code the updater relies on.
+
 ## [0.7.0] - 2026-06-21
 
 ### Added
