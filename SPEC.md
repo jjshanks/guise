@@ -178,11 +178,13 @@ menu indicator and the reversion detection, so there is one registry read, not t
 returns one of three states:
 
 - **`HealthDefault`** — guise is the working https handler (identical to `IsDefault` true).
-- **`HealthRepairable`** — not default, but the active handler still names a **guise-owned** ProgID
-  (one with an `HKCU\SOFTWARE\Classes\<ProgID>\shell\open\command`) left pointing at a stale/missing
-  exe. Repointing that class at the current `guise.exe` — all HKCU, no elevation — restores clicks.
-- **`HealthNotDefault`** — the chosen handler is **foreign** (a system ProgID like `MSEdgeHTM`,
-  defined in HKLM, that apps cannot repoint). Class repair can't help; the user must re-choose guise.
+- **`HealthRepairable`** — not default, but the active handler names a **repointable** ProgID: one
+  with an `HKCU\SOFTWARE\Classes\<ProgID>\shell\open\command` that is `GuiseHTML` itself, launches
+  another copy of `guise.exe`, or launches an exe that no longer exists. An HKCU class alone is not
+  enough, because per-user installs of Firefox and Chrome register there too. Repointing that class at the current `guise.exe` — all HKCU, no elevation — restores clicks.
+- **`HealthNotDefault`** — the chosen handler is **foreign**: a system ProgID like `MSEdgeHTM`
+  (defined in HKLM, which apps cannot repoint) or another browser's working per-user class (which
+  guise must not repoint). The user must re-choose guise.
 
 A foreign ProgID in **either** populated key forces `HealthNotDefault`, since clicks resolved through
 it never reach guise no matter what class we rewrite.
@@ -192,12 +194,12 @@ persistently-broken state never re-nags), the tray raises an **actionable notifi
 recovery lever is `recoverDefault`, shared with a click on the "Default browser: No — click to fix"
 menu item:
 
-- On `HealthRepairable`, `winreg.Repair(exe)` repoints every guise-owned ProgID named by the https
+- On `HealthRepairable`, `winreg.Repair(exe)` repoints every repointable ProgID named by the https
   `UserChoice`/`UserChoiceLatest` keys at the current exe (HKCU only), then re-verifies. Unlike 3.4's
   `RepairStaleDefaults`, `Repair` also corrects `GuiseHTML` itself when its class points at an old
   path — the goal is to make the *active* handler launch this exe — and corrects an existing-but-wrong
-  target, not only a vanished one. It still skips ProgIDs with no HKCU class (system handlers), so it
-  can never hijack another browser.
+  `guise.exe` target, not only a vanished one. It skips ProgIDs with no HKCU class (system handlers)
+  and classes launching another installed program, so it can never hijack another browser.
 - On `HealthNotDefault`, or when a repair doesn't stick, the action deep-links to
   `ms-settings:defaultapps` (3.3) — the only non-elevated recourse for a foreign handler.
 
@@ -362,7 +364,7 @@ Start at login        [toggle]
 Quit
 ```
 
-- **Default browser status** — live indicator from §3.3 detection, polled so it tracks changes made in Settings without a restart. The same poll is the §3.5 watchdog: a runtime healthy→broken transition raises an actionable notification. If "No", clicking the item runs `recoverDefault` (§3.5) — it repoints a stale guise-owned ProgID class (HKCU) when it can, otherwise opens `ms-settings:defaultapps`.
+- **Default browser status** — live indicator from §3.3 detection, polled so it tracks changes made in Settings without a restart. The same poll is the §3.5 watchdog: a runtime healthy→broken transition raises an actionable notification. If "No", clicking the item runs `recoverDefault` (§3.5) — it repoints a stale guise ProgID class (HKCU) when it can, otherwise opens `ms-settings:defaultapps`.
 - **Edit rules…** — opens the editor window (§6.2).
 - **Open config folder** — opens `%APPDATA%\Guise\` in Explorer for manual edits or log inspection.
 - **Start at login** — toggles the autostart registry value (§7).

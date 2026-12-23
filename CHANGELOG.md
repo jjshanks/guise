@@ -34,6 +34,9 @@ below.
   editor as a "Match by account" dropdown. Documented as SPEC §4.1/§4.2 (#22).
 
 ### Fixed
+- Restoring Guise as the default browser no longer rewrites the link handler of
+  another browser installed per-user, such as Firefox or Chrome. Guise opens
+  Default Apps instead.
 - Updates initiated by this version give the replacement tray up to 10 seconds
   to acquire the single-instance lock. Earlier releases through v0.7.0 did
   not hold this lock. Installation protects the confirmed download and tries

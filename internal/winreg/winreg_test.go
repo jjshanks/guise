@@ -103,12 +103,17 @@ func TestDecideHealth(t *testing.T) {
 			return exe // launches the current exe
 		case "GuiseHTML-stale", "URLRouterHTML-stale":
 			return `C:\Old\guise\guise.exe` // guise-owned class, but stale path
+		case "RenamedAlias-dead":
+			return `C:\Old\urlrouter\urlrouter.exe` // deleted
+		case "FirefoxURL-308046B0AF4A39CB":
+			return `C:\Users\me\AppData\Local\Mozilla Firefox\firefox.exe` // per-user install
 		case "ChromeHTML", "MSEdgeHTM":
 			return "" // system-managed: no HKCU class command to repoint
 		default:
 			return ""
 		}
 	}
+	exists := func(path string) bool { return !strings.Contains(path, `\urlrouter\`) }
 	tests := []struct {
 		name   string
 		uc     string
@@ -125,6 +130,8 @@ func TestDecideHealth(t *testing.T) {
 		{"chrome uc, stale guise-owned latest (#29 repairable)", "ChromeHTML", "GuiseHTML-stale", HealthRepairable},
 		{"stale latest, guise-owned", "GuiseHTML", "GuiseHTML-stale", HealthRepairable},
 		{"stale legacy alias in both", "URLRouterHTML-stale", "URLRouterHTML-stale", HealthRepairable},
+		{"alias whose exe is gone", "", "RenamedAlias-dead", HealthRepairable},
+		{"per-user firefox chosen", "GuiseHTML", "FirefoxURL-308046B0AF4A39CB", HealthNotDefault},
 		{"reverted to edge", "MSEdgeHTM", "MSEdgeHTM", HealthNotDefault},
 		{"guise uc, edge latest wins", "GuiseHTML", "MSEdgeHTM", HealthNotDefault},
 		{"unknown progid (no class)", "GhostHTML", "", HealthNotDefault},
@@ -132,8 +139,36 @@ func TestDecideHealth(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := decideHealth(exe, tt.uc, tt.latest, resolve); got != tt.want {
+			if got := decideHealth(exe, tt.uc, tt.latest, resolve, exists); got != tt.want {
 				t.Errorf("decideHealth(uc=%q, latest=%q) = %v, want %v", tt.uc, tt.latest, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestCanRepoint covers the guard that keeps the watchdog off other browsers'
+// per-user classes (§3.5).
+func TestCanRepoint(t *testing.T) {
+	present := func(string) bool { return true }
+	gone := func(string) bool { return false }
+	tests := []struct {
+		name    string
+		pid     string
+		handler string
+		exists  func(string) bool
+		want    bool
+	}{
+		{"own progid, any existing target", "GuiseHTML", `C:\A\other.exe`, present, true},
+		{"own progid, unparseable command", "GuiseHTML", "", present, true},
+		{"alias to another guise copy", "URLRouterHTML", `C:\Old\Guise.exe`, present, true},
+		{"alias to a deleted exe", "URLRouterHTML", `C:\Old\urlrouter.exe`, gone, true},
+		{"another installed browser", "FirefoxURL-1", `C:\F\firefox.exe`, present, false},
+		{"foreign unparseable command", "FirefoxURL-1", "", gone, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := canRepoint(tt.pid, tt.handler, tt.exists); got != tt.want {
+				t.Errorf("canRepoint(%q, %q) = %v, want %v", tt.pid, tt.handler, got, tt.want)
 			}
 		})
 	}
