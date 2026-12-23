@@ -4,6 +4,7 @@ package winreg
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	"golang.org/x/sys/windows/registry"
@@ -109,9 +110,9 @@ func TestRepairProgIDsRoundTrip(t *testing.T) {
 
 // TestRepointProgIDsRoundTrip verifies the watchdog's recovery rewrite (§3.5,
 // #14) against real HKCU classes: unlike repairProgIDs, repointProgIDs repoints a
-// guise-owned ProgID whose class command points anywhere other than the current
-// exe — even at a still-existing wrong binary — while leaving a class already
-// launching the current exe and a system-managed ProgID (no HKCU class) untouched.
+// ProgID launching another, still-existing copy of guise.exe, while leaving a
+// class already launching the current exe, another browser's per-user class and a
+// system-managed ProgID (no HKCU class) untouched.
 // It drives repointProgIDs directly so it never writes the real UserChoice keys.
 // Gated behind GUISE_REGISTRY_IT=1 like the other round-trips.
 func TestRepointProgIDsRoundTrip(t *testing.T) {
@@ -120,15 +121,18 @@ func TestRepointProgIDsRoundTrip(t *testing.T) {
 	}
 	const (
 		newExe   = `C:\Test\guise.exe`
-		wrongPID = "GuiseITWrongHTML" // class points at an existing-but-wrong exe
+		wrongPID = "GuiseITWrongHTML" // class points at an existing-but-wrong guise.exe
 		curPID   = "GuiseITCurrentHTML"
+		otherPID = "GuiseITForeignHTML" // class points at another existing program
 	)
 	wrongCmdKey := classesKey + `\` + wrongPID + `\shell\open\command`
 	curCmdKey := classesKey + `\` + curPID + `\shell\open\command`
+	otherCmdKey := classesKey + `\` + otherPID + `\shell\open\command`
 	t.Cleanup(func() {
 		for _, p := range []string{
 			wrongCmdKey, classesKey + `\` + wrongPID + `\shell\open`, classesKey + `\` + wrongPID + `\shell`, classesKey + `\` + wrongPID,
 			curCmdKey, classesKey + `\` + curPID + `\shell\open`, classesKey + `\` + curPID + `\shell`, classesKey + `\` + curPID,
+			otherCmdKey, classesKey + `\` + otherPID + `\shell\open`, classesKey + `\` + otherPID + `\shell`, classesKey + `\` + otherPID,
 		} {
 			registry.DeleteKey(registry.CURRENT_USER, p)
 		}
@@ -138,17 +142,26 @@ func TestRepointProgIDsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("os.Executable: %v", err)
 	}
-	// Wrong: class points at this test binary (which exists), not newExe — so a
-	// fileExists check would skip it, but repointProgIDs must still correct it.
-	if err := setString(wrongCmdKey, "", command(self)); err != nil {
+	// Wrong: class points at an existing guise.exe elsewhere — so a fileExists
+	// check alone would skip it, but repointProgIDs must still correct it.
+	oldGuise := filepath.Join(t.TempDir(), "guise.exe")
+	if err := os.WriteFile(oldGuise, nil, 0o644); err != nil {
+		t.Fatalf("create old guise.exe: %v", err)
+	}
+	if err := setString(wrongCmdKey, "", command(oldGuise)); err != nil {
 		t.Fatalf("seed wrong: %v", err)
+	}
+	// Foreign: class points at this test binary, standing in for a browser
+	// installed per-user — must be left untouched.
+	if err := setString(otherCmdKey, "", command(self)); err != nil {
+		t.Fatalf("seed foreign: %v", err)
 	}
 	// Current: class already points at newExe — must be left untouched.
 	if err := setString(curCmdKey, "", command(newExe)); err != nil {
 		t.Fatalf("seed current: %v", err)
 	}
 
-	repaired := repointProgIDs(newExe, []string{wrongPID, curPID, "GuiseITMissingHTML"})
+	repaired := repointProgIDs(newExe, []string{wrongPID, curPID, otherPID, "GuiseITMissingHTML"})
 
 	if len(repaired) != 1 || repaired[0] != wrongPID {
 		t.Fatalf("repaired = %v, want [%s]", repaired, wrongPID)
@@ -158,6 +171,9 @@ func TestRepointProgIDsRoundTrip(t *testing.T) {
 	}
 	if got, _ := readString(curCmdKey, ""); got != command(newExe) {
 		t.Errorf("current command = %q, want unchanged %q", got, command(newExe))
+	}
+	if got, _ := readString(otherCmdKey, ""); got != command(self) {
+		t.Errorf("foreign command = %q, want unchanged %q", got, command(self))
 	}
 }
 
