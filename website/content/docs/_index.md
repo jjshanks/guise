@@ -8,7 +8,6 @@ bookFlatSection: true
 
 - [**Specification**]({{< relref "spec" >}}) — the authoritative, section-numbered
   design document (`SPEC.md`), rendered here verbatim from the repository.
-
 - [**Project README**](https://github.com/jjshanks/guise#rules) — rule fields,
   examples and diagnostics.
 - [**Changelog**](https://github.com/jjshanks/guise/blob/main/CHANGELOG.md) —
