@@ -1,9 +1,11 @@
 name: Submit to winget
 
 # Each published stable release auto-opens a version-bump PR against
-# microsoft/winget-pkgs for jjshanks.guise. The `released` event fires only for
-# non-prerelease, non-draft releases, so hyphenated pre-release tags (v1.2.3-rc1)
-# are skipped automatically -- matching the "stable only" update rule (SPEC §14).
+# microsoft/winget-pkgs for jjshanks.guise. release.yml dispatches this workflow
+# for stable tags, because a release it creates with GITHUB_TOKEN does not fire
+# the `released` event. That event still covers releases a person publishes by
+# hand. Both paths skip pre-releases (v1.2.3-rc1), matching the "stable only"
+# update rule (SPEC §14).
 #
 # Prerequisites (one-time, see packaging/winget/README.md):
 #   - The package already exists in winget-pkgs (bootstrap with `wingetcreate submit`).
@@ -28,7 +30,7 @@ jobs:
           identifier: jjshanks.guise
           # Pick the bare exe; ignore the guise.exe.sha256 checksum asset.
           installers-regex: 'guise\.exe$'
-          # release.tag_name on a real release; the manual-dispatch input otherwise.
+          # release.tag_name on a hand-published release; the dispatch input otherwise.
           # winget-releaser strips the leading "v" to form the PackageVersion.
           release-tag: ${{ github.event.release.tag_name || inputs.tag }}
           token: ${{ secrets.WINGET_TOKEN }}
