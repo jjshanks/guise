@@ -24,6 +24,12 @@ hugo --gc --minify
 If `hugo version` doesn't say `+extended`, grab the extended build from the
 [Hugo releases](https://github.com/gohugoio/hugo/releases).
 
+## After a release
+
+Update the version in the rules reference link in `content/docs/_index.md`. The
+link is pinned to a tag because the README on `main` can describe unreleased
+rule fields, which released versions ignore.
+
 ## Deployment
 
 Pushing to `main` triggers `.github/workflows/pages.yml`, which builds the site
