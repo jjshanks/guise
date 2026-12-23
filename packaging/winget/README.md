@@ -9,8 +9,10 @@ consistent with guise's HKCU-only design). The portable install does **not** run
 
 The files here are the canonical source for the manifest and the seed for the
 one-time bootstrap submission below. Once the package exists in `microsoft/winget-pkgs`,
-each `v*` release auto-opens a version-bump PR via
-[`.github/workflows/winget.yml`](../../.github/workflows/winget.yml).
+each stable `v*` release auto-opens a version-bump PR via
+[`.github/workflows/winget.yml`](../../.github/workflows/winget.yml), which
+`release.yml` dispatches after publishing. To retry a submission, run
+`gh workflow run winget.yml -f tag=vX.Y.Z`.
 
 ## One-time bootstrap (first submission)
 
