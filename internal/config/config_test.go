@@ -40,6 +40,24 @@ func TestLoadMalformedReturnsDefaultAndError(t *testing.T) {
 	}
 }
 
+func TestLoadAcceptsUTF8BOM(t *testing.T) {
+	t.Setenv("APPDATA", t.TempDir())
+	if err := os.MkdirAll(Dir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	data := "\xef\xbb\xbf" + `{"version":1,"rules":[{"id":"a","enabled":true,"pattern":"x"}]}`
+	if err := os.WriteFile(Path(), []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load with BOM: %v", err)
+	}
+	if len(cfg.Rules) != 1 || cfg.Rules[0].ID != "a" {
+		t.Errorf("rules = %+v, want the one configured rule", cfg.Rules)
+	}
+}
+
 func TestSaveDoesNotMutateInput(t *testing.T) {
 	t.Setenv("APPDATA", t.TempDir())
 	cfg := &Config{Rules: []Rule{}} // Version intentionally left at 0.
