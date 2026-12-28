@@ -1,0 +1,12 @@
+{{- /* SPEC.md is mounted verbatim from main, so its release note lives here. */ -}}
+{{- if eq .Path "/docs/spec" -}}
+<div class="markdown">
+<blockquote class="book-hint note">
+  <p>This specification follows the <code>main</code> branch and can describe
+  features that aren't in the latest release yet, listed under
+  <a href="https://github.com/jjshanks/guise/blob/main/CHANGELOG.md#unreleased">Unreleased</a>
+  in the changelog. To install guise, follow
+  <a href="{{ (site.GetPage "/").RelPermalink }}#get-started">Get started</a>.</p>
+</blockquote>
+</div>
+{{- end -}}

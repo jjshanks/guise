@@ -21,13 +21,16 @@ theme = ["github.com/alex-shpak/hugo-book"]
   [[module.imports]]
     path = "github.com/alex-shpak/hugo-book"
   # Declaring any mount overrides ALL default mounts, so re-declare the
-  # standard content/static dirs alongside the file mounts below.
+  # standard content/static/layouts dirs alongside the file mounts below.
   [[module.mounts]]
     source = "content"
     target = "content"
   [[module.mounts]]
     source = "static"
     target = "static"
+  [[module.mounts]]
+    source = "layouts"
+    target = "layouts"
   # Single source of truth: mount the repo-root SPEC.md straight into the docs
   # tree. Edits to SPEC.md flow to the site with no copy step and no drift.
   [[module.mounts]]
