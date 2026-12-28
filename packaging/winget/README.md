@@ -23,9 +23,13 @@ version must be submitted by hand:
 1. **Fork** [`microsoft/winget-pkgs`](https://github.com/microsoft/winget-pkgs) under the
    maintainer account (`jjshanks`). `winget-releaser` pushes the version-bump branch to
    this fork before opening the upstream PR.
-2. **Create a classic PAT** with the `public_repo` scope and save it as the repository
-   secret **`WINGET_TOKEN`** (Settings → Secrets and variables → Actions). The workflow
-   fails loudly without it.
+2. **Create a classic PAT** with the `public_repo` and `workflow` scopes and save it as
+   the repository secret **`WINGET_TOKEN`** (Settings → Secrets and variables → Actions).
+   `workflow` is needed because the action syncs the fork with upstream before each
+   submission, and upstream often changes its own workflow files. Without the secret the
+   action reports a misleading "Package ... does not exist in the winget-pkgs repository";
+   the real cause is the `GitHub token is invalid` line just above it. If the token
+   expires, the same error returns.
 3. **Submit the first version** with
    [`wingetcreate`](https://github.com/microsoft/winget-create):
 

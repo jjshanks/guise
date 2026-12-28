@@ -10,7 +10,8 @@ name: Submit to winget
 # Prerequisites (one-time, see packaging/winget/README.md):
 #   - The package already exists in winget-pkgs (bootstrap with `wingetcreate submit`).
 #   - A fork of microsoft/winget-pkgs exists under the maintainer account.
-#   - A classic PAT (public_repo scope) is stored as the secret WINGET_TOKEN.
+#   - A classic PAT (public_repo + workflow scopes) is stored as the secret WINGET_TOKEN.
+#     `workflow` lets the fork sync pull in upstream workflow-file changes.
 on:
   release:
     types: [released]
