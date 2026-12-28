@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: write # required to create the release and upload assets
+  actions: write # required to dispatch winget.yml
 
 jobs:
   release:
@@ -48,3 +49,13 @@ jobs:
           # A hyphen in the semver (v1.2.3-rc1) marks a pre-release.
           if ($tag -match '-') { $ghArgs += '--prerelease' }
           gh release create @ghArgs
+
+      # GitHub does not start workflows for events created with GITHUB_TOKEN, so
+      # the release above never fires winget.yml's `released` trigger.
+      # workflow_dispatch is exempt from that rule. Stable tags only.
+      - name: Submit to winget
+        if: ${{ !contains(github.ref_name, '-') }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run winget.yml -f "tag=$env:GITHUB_REF_NAME"
