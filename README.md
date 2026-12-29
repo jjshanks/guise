@@ -66,7 +66,8 @@ git push origin v1.2.3
 The `Release` workflow (`.github/workflows/release.yml`) then builds `guise.exe`
 with that version stamped in and publishes a GitHub Release with the binary and
 its `guise.exe.sha256` checksum. Tags with a hyphen (e.g. `v1.2.3-rc1`) are
-published as pre-releases. Between tags, builds report a `git describe` version
+published as pre-releases. Once [code signing](packaging/signing/README.md) is
+configured, the workflow also signs the binary. Between tags, builds report a `git describe` version
 like `v1.2.3-5-gabc1234`; with no tags yet, `v0.0.0-dev+<sha>`.
 
 Check a binary's version with `guise.exe --version`; the tray menu's header also

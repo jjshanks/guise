@@ -10,6 +10,10 @@ below.
 
 ## [Unreleased]
 
+### Added
+- The release workflow can sign `guise.exe` with Azure Artifact Signing. It stays
+  off until the Azure account is configured; see `packaging/signing/README.md`.
+
 ## [0.8.0] - 2026-12-28
 
 ### Added

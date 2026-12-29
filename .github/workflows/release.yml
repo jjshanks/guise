@@ -13,10 +13,14 @@ on:
 permissions:
   contents: write # required to create the release and upload assets
   actions: write # required to dispatch winget.yml
+  id-token: write # required for the keyless (OIDC) Azure login used for signing
 
 jobs:
   release:
     runs-on: windows-latest
+    # Azure trusts only this environment's OIDC subject, and the environment holds
+    # the AZURE_* variables. See packaging/signing/README.md.
+    environment: release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,6 +35,49 @@ jobs:
         shell: pwsh
         run: ./scripts/build.ps1 -Output guise.exe
 
+      # Signing is off until AZURE_SIGNING_ACCOUNT is set on the environment. Once it
+      # is set, any signing failure stops the release.
+      - name: Warn if unsigned
+        if: ${{ vars.AZURE_SIGNING_ACCOUNT == '' }}
+        shell: pwsh
+        run: Write-Host "::warning::AZURE_SIGNING_ACCOUNT is not set; guise.exe will be published UNSIGNED."
+
+      - name: Azure login
+        if: ${{ vars.AZURE_SIGNING_ACCOUNT != '' }}
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign
+        if: ${{ vars.AZURE_SIGNING_ACCOUNT != '' }}
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\guise.exe
+          file-digest: SHA256
+          # The timestamp keeps the signature valid after the certificate expires.
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: guise
+          description-url: https://github.com/jjshanks/guise
+          # Fetch the signing tools fresh rather than trust the shared Actions cache.
+          cache-dependencies: false
+
+      - name: Verify signature
+        if: ${{ vars.AZURE_SIGNING_ACCOUNT != '' }}
+        shell: pwsh
+        run: |
+          $sig = Get-AuthenticodeSignature guise.exe
+          if ($sig.Status -ne 'Valid') { throw "signature is $($sig.Status): $($sig.StatusMessage)" }
+          if (-not $sig.TimeStamperCertificate) { throw 'signature has no timestamp' }
+          Write-Host "Signed by: $($sig.SignerCertificate.Subject)"
+
+      # Must follow signing: signing changes the file, and install.ps1, the in-app
+      # updater and winget all check the hash of the published bytes.
       - name: Checksum
         shell: pwsh
         run: |
