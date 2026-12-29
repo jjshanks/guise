@@ -3,6 +3,7 @@
 // Command guise is a single Windows binary with three modes (§2), selected
 // by how it is invoked:
 //
+//	guise.exe               opened by hand — offer setup, or show the tray (§16.5).
 //	guise.exe <url>         ROUTE mode  — match, launch Chrome, exit.
 //	guise.exe --tray        TRAY mode   — tray icon + rule editor.
 //	guise.exe --setup       SETUP mode  — register + autostart + launch tray +
@@ -53,8 +54,17 @@ func run() int {
 	args := os.Args[1:]
 	switch {
 	case len(args) == 0:
-		// No argument in ROUTE mode: launch Chrome normally (§10).
-		return routeExit(router.Route(""))
+		// Opened by hand, e.g. a double-click (§16.5). Windows' registered
+		// command always passes an argument, so this is never a link click.
+		exe, ok := selfPath()
+		if !ok {
+			return 1
+		}
+		return setup.Launch(exe, setup.LaunchDeps{
+			RegisteredExe: winreg.RegisteredExe,
+			Confirm:       notify.Confirm,
+			Setup:         setupDeps(),
+		})
 	case args[0] == "--version", args[0] == "-v":
 		printVersion()
 		return 0
@@ -66,7 +76,7 @@ func run() int {
 		if !ok {
 			return 1
 		}
-		return setupGuise(exe)
+		return setup.Run(exe, setupDeps())
 	case args[0] == "--register":
 		exe, ok := selfPath()
 		if !ok {
@@ -88,6 +98,7 @@ func run() int {
 		return 2
 	default:
 		// ROUTE mode: the first argument is the URL Windows handed us (§3.1).
+		// An empty one opens Chrome normally (§10).
 		return routeExit(router.Route(args[0]))
 	}
 }
@@ -106,13 +117,12 @@ func selfPath() (string, bool) {
 	return exe, true
 }
 
-// setupGuise runs one-command onboarding (§16): it wires the real HKCU,
-// tray-spawn, and shell-open boundaries into the pure orchestration in
-// internal/setup, which performs the steps in order, fail-soft. The tray is
+// setupDeps wires the real HKCU, tray-spawn, and shell-open boundaries into the
+// pure orchestration in internal/setup (§16). The tray is
 // spawned detached with Start (not Run) — the same pattern the updater uses to
 // relaunch — so it outlives this short-lived --setup process.
-func setupGuise(exe string) int {
-	return setup.Run(exe, setup.Deps{
+func setupDeps() setup.Deps {
+	return setup.Deps{
 		Register:            winreg.Register,
 		RepairStaleDefaults: winreg.RepairStaleDefaults,
 		SetAutostart:        winreg.SetAutostart,
@@ -121,7 +131,7 @@ func setupGuise(exe string) int {
 		SpawnTray:           func(exe string) error { return exec.Command(exe, "--tray").Start() },
 		OpenSettings:        winutil.ShellOpen,
 		Notify:              notify.Info,
-	})
+	}
 }
 
 func register(exe string) int {

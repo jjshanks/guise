@@ -14,6 +14,12 @@ below.
 - The release workflow can sign `guise.exe` with Azure Artifact Signing. It stays
   off until the Azure account is configured; see `packaging/signing/README.md`.
 
+### Changed
+- Opening `guise.exe` with no arguments, such as by double-clicking it, no longer
+  opens Chrome. It offers to run setup if Guise isn't registered yet; otherwise it
+  starts the tray if needed and tells you where to find it. Links are unaffected.
+  Documented as SPEC §16.5.
+
 ## [0.8.0] - 2026-12-28
 
 ### Added
