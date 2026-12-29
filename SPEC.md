@@ -29,6 +29,7 @@ Regex patterns are **unanchored** (see §5.3) — `github\.com/foo` matches anyw
 The single `guise.exe` behaves differently based on how it's invoked. This is the crucial design decision — Windows invokes the *same* registered executable every time a link is clicked, so each invocation must be self-contained and self-routing.
 
 ```
+guise.exe                → opened by hand (offer setup, or show the tray; §16.5)
 guise.exe <url>          → ROUTE mode  (short-lived: match, launch Chrome, exit)
 guise.exe --tray         → TRAY mode   (long-lived: tray icon + config editor)
 guise.exe --register     → SETUP mode  (write HKCU registry entries, then exit)
@@ -439,7 +440,8 @@ HKCU = no elevation. Only the **tray** autostarts; routing needs nothing residen
 
 | Case | Required behavior |
 |---|---|
-| No argument in ROUTE mode | Launch Chrome with no URL and no profile flag (just opens Chrome normally). |
+| Empty URL argument (`guise.exe ""`), e.g. Windows opening the default browser without a link | Launch Chrome with no URL and no profile flag (just opens Chrome normally). |
+| No argument at all (double-click) | Offer setup, or make sure the tray is running (§16.5). |
 | Chrome not installed / path unresolved | Show a Windows notification; fall back to nothing (don't crash silently). |
 | `profile_directory` no longer exists | Launch with no profile flag (Chrome default) and warn in log + next tray open. |
 | Malformed config.json | Load last-good in-memory copy if available; otherwise route everything with no profile flag (Chrome default) and surface an error in the tray. Never block routing on bad config. |
@@ -641,3 +643,10 @@ Step 4 fails soft through a chain: the `ms-settings:defaultapps` deep link, fall
 ### 16.4 Failure handling & logging
 
 Every step's outcome is logged to `guise.log` (§9) in the one-line-per-event style, so a failed setup is fully reconstructable from the log. Any single step failing is logged, surfaced to the user, and continues where it makes sense (if registration fails, setup still enables autostart and starts the tray, but skips Default Apps because Guise may be missing from the list). `--setup` always exits 0 — it is best-effort onboarding, not a gate.
+
+### 16.5 Opening guise.exe with no arguments
+
+Someone who downloads `guise.exe` will double-click it. That is not a link click: the registered command is `"<exe>" "%1"` (§3.1), so Windows always passes an argument, even an empty one. A bare launch therefore does the following (`setup.Launch`):
+
+- **Not registered** (no `GuiseHTML` command, or its exe is gone): ask Yes/No before doing anything, naming the exe's current location, because setup records that path. **Yes** runs `--setup`; **No** changes nothing.
+- **Registered:** start the tray if it isn't running, then say it is in the system tray and where Windows hides icons. The tray is started from the *registered* exe, so opening a stray download never moves an existing install.

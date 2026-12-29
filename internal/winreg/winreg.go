@@ -246,6 +246,16 @@ func handlerExe(progID string) string {
 	return exeFromCommand(cmd)
 }
 
+// RegisteredExe returns the exe Register recorded as the Guise link handler, or
+// "" if Guise is not registered or that exe is known to be gone.
+func RegisteredExe() string {
+	exe := handlerExe(progID)
+	if exeDeleted(exe) {
+		return ""
+	}
+	return exe
+}
+
 // samePath reports whether two filesystem paths refer to the same file, modulo
 // Windows path casing and separator/cleanup differences. An empty path never
 // matches, so an unresolvable handler is never mistaken for the current exe.

@@ -53,6 +53,7 @@ registered executable for every clicked link, so each invocation must be self-co
 
 | Invocation | Mode | Behavior |
 |---|---|---|
+| `guise.exe` | — | opened by hand: offer setup if unregistered, else make sure the tray is running (§16.5). |
 | `guise.exe <url>` | ROUTE | load config, match, exec Chrome, exit immediately. The hot path. |
 | `guise.exe --tray` | TRAY | long-lived: tray icon + `walk` rule editor + background GitHub-release update check (§14). The only persistent process. |
 | `guise.exe --register` / `--unregister` | SETUP | write/remove HKCU registry entries, exit. |

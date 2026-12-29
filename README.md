@@ -157,7 +157,7 @@ If you'd rather not pipe a script, grab `guise.exe` from the
 [latest release](https://github.com/jjshanks/guise/releases/latest) and:
 
 1. Copy `guise.exe` to `%LOCALAPPDATA%\Programs\Guise\`.
-2. Run `guise.exe --setup` once — it registers guise, enables start-at-login,
+2. Double-click it and choose **Yes** (or run `guise.exe --setup`) — it registers guise, enables start-at-login,
    launches the tray, and opens the Default Apps page.
 3. Set the default browser in the window that opens: **Settings → Apps →
    Default apps → Guise → Set default**.
