@@ -29,7 +29,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: true
+          # No shared Actions cache: a poisoned entry would end up in the signed exe.
+          cache: false
 
       - name: Build
         shell: pwsh
